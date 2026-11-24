@@ -56,4 +56,11 @@ export const supporters: Supporter[] = [
     width: 420,
     height: 160,
   },
+  {
+    name: "Indie Northern Kentucky",
+    logoSrc: "/supporter-logos/Indie%20Northern%20Kentucky.png",
+    websiteUrl: "https://www.indienky.com/",
+    width: 1011,
+    height: 639,
+  },
 ];
