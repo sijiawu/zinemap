@@ -49,6 +49,9 @@ export function StoreMap({ stores, libraries, events, searchQuery = "", onLocati
   const [mapView, setMapView] = useState<'stores' | 'libraries' | 'events' | 'all'>('all')
   const [mapReady, setMapReady] = useState(false)
   const [isLocating, setIsLocating] = useState(false)
+  const mapReadyRef = useRef(false)
+  const pendingPanRef = useRef<Store | Library | Event | null>(null)
+  const panToLocationRef = useRef<(location: { latitude?: number | null; longitude?: number | null }) => boolean>(() => false)
 
   // Function to get responsive offset for flyTo based on screen size
   const getResponsiveOffset = () => {
@@ -65,21 +68,40 @@ export function StoreMap({ stores, libraries, events, searchQuery = "", onLocati
   }
 
 
-  // Function to programmatically select a location
+  // Same camera move as clicking a list card: keep the current zoom, shift the pin
+  // off center so the info card does not cover it.
+  panToLocationRef.current = (location) => {
+    if (!location.latitude || !location.longitude || !map.current) return false
+    const currentZoom = map.current.getZoom()
+    map.current.easeTo({
+      center: [location.longitude, location.latitude],
+      zoom: currentZoom,
+      duration: 1500,
+      offset: getResponsiveOffset(),
+    })
+    return true
+  }
+
+  const markMapReady = () => {
+    mapReadyRef.current = true
+    setMapReady(true)
+  }
+
+  // Function to programmatically select a location.
+  // Deep links call this as soon as the component mounts, which is before Mapbox
+  // finishes loading. Remember the target and pan once the map can move.
   const selectLocation = (location: Store | Library | Event, type: 'store' | 'library' | 'event') => {
     setSelectedLocation(location)
     setLocationType(type)
-    
-    // Pan to the location if it has coordinates without changing zoom
-    // Position pin to avoid map card coverage with responsive offset
-    if (location.latitude && location.longitude && map.current) {
-      const currentZoom = map.current.getZoom()
-      map.current.easeTo({
-        center: [location.longitude, location.latitude],
-        zoom: currentZoom, // Preserve current zoom level
-        duration: 1500,
-        offset: getResponsiveOffset() // Responsive offset based on screen size
-      })
+
+    if (!(location.latitude && location.longitude)) {
+      pendingPanRef.current = null
+      return
+    }
+
+    pendingPanRef.current = location
+    if (mapReadyRef.current && panToLocationRef.current(location)) {
+      pendingPanRef.current = null
     }
   }
 
@@ -90,6 +112,17 @@ export function StoreMap({ stores, libraries, events, searchQuery = "", onLocati
       delete (window as any).selectMapLocation
     }
   }, [])
+
+  // A deep link can select a pin before Mapbox exists. Pan once the map can move,
+  // using the same camera change as a list-card click.
+  useEffect(() => {
+    if (!mapReady) return
+    const location = pendingPanRef.current
+    if (!location) return
+    if (panToLocationRef.current(location)) {
+      pendingPanRef.current = null
+    }
+  }, [mapReady])
 
   useEffect(() => {
     (window as any).__zinemap_fitBounds = (coords: [number, number][]) => {
@@ -267,14 +300,14 @@ export function StoreMap({ stores, libraries, events, searchQuery = "", onLocati
 
         // Timeout fallback - if map doesn't load within 10 seconds, remove loading state
         const timeout = setTimeout(() => {
-          setMapReady(true)
+          markMapReady()
           onMapReady?.()
         }, 10000)
 
         // Add event listener for when map is ready
         map.current.on('load', () => {
           clearTimeout(timeout)
-          setMapReady(true)
+          markMapReady()
           onMapReady?.() // Notify parent that map is ready
         })
 
@@ -282,14 +315,14 @@ export function StoreMap({ stores, libraries, events, searchQuery = "", onLocati
         map.current.on('error', (e: any) => {
           console.error('Map error:', e)
           clearTimeout(timeout)
-          setMapReady(true)
+          markMapReady()
           onMapReady?.()
         })
 
       } catch (error) {
         console.error("Map error:", error)
         // If map fails to load, still call onMapReady to remove loading state
-        setMapReady(true)
+        markMapReady()
         onMapReady?.()
       }
     }
