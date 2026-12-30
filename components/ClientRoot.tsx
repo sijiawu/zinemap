@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabaseClient'
 import NavBar from '@/components/NavBar'
 import Footer from '@/components/Footer'
 import { WelcomeToZineMapModal } from '@/components/WelcomeToZineMapModal'
+import { Toaster } from '@/components/ui/toaster'
 
 export default function ClientRoot({ children }: { children: React.ReactNode }) {
   const { user, loading } = useSupabaseUser();
@@ -111,6 +112,8 @@ export default function ClientRoot({ children }: { children: React.ReactNode }) 
         <div className={hideGlobalChrome ? "" : `flex-grow ${contentTopPadding}`}>{children}</div>
         {!hideGlobalChrome && <Footer />}
       </div>
+      <Toaster />
     </>
   );
-} 
+}
+ 

@@ -318,3 +318,8 @@
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
   overflow: hidden;
 }
+
+.zinemap-place-map .mapboxgl-ctrl-bottom-left,
+.zinemap-place-map .mapboxgl-ctrl-logo {
+  display: none;
+}

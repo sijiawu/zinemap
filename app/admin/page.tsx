@@ -1187,6 +1187,7 @@ export default function AdminPage() {
       setProcessingEventEdit(edit.id)
       setError(null)
       setSuccess(null)
+      let noteMissing = false
 
       const payload = edit.edit_payload as
         | {
@@ -1242,6 +1243,18 @@ export default function AdminPage() {
           setError("Failed to apply event changes")
           return
         }
+
+        const noteText = typeof payload.notes === "string" ? payload.notes.trim() : ""
+        if (noteText && edit.user_id) {
+          const { error: noteError } = await supabase.from("community_notes").insert({
+            event_id: edit.event_id,
+            user_id: edit.user_id,
+            text: noteText,
+            anonymous: false,
+            has_stocked_here: false,
+          })
+          if (noteError) noteMissing = true
+        }
       }
 
       const { error: localeEditError } = await supabase.from("locale_edits").update({ status: "approved" }).eq("id", edit.id)
@@ -1250,7 +1263,11 @@ export default function AdminPage() {
         return
       }
       setEventEdits((prev) => prev.filter((item) => item.id !== edit.id))
-      setSuccess("Event edit approved and applied")
+      setSuccess(
+        noteMissing
+          ? "Event edit approved. The community note was not added."
+          : "Event edit approved and applied",
+      )
     } catch (approveError) {
       console.error("Failed to approve event edit:", approveError)
       setError("Failed to approve event edit")
