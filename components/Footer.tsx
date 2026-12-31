@@ -2,9 +2,25 @@ export default function Footer() {
   return (
     <footer className="bg-white border-t border-stone-200 mt-auto">
       <div className="max-w-7xl mx-auto px-4 py-6 text-center flex flex-col items-center gap-3">
-        <p className="text-stone-600 text-sm">
-          © 2026 ZineMap, a community-maintained map of the global zine scene. Follow <a href="https://www.instagram.com/zinemap" target="_blank" className="text-rose-500 hover:text-rose-600">@zinemap</a> for site updates.
-        </p>
+        <div className="text-stone-600 text-sm space-y-1">
+          <p>© 2026 ZineMap, a community-maintained map of the global zine scene.</p>
+          <p>
+            For help and support, email{" "}
+            <a href="mailto:support@zinemap.com" className="text-rose-500 hover:text-rose-600">
+              support@zinemap.com
+            </a>
+            . Follow{" "}
+            <a
+              href="https://www.instagram.com/zinemap"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-rose-500 hover:text-rose-600"
+            >
+              @zinemap
+            </a>{" "}
+            for news and updates.
+          </p>
+        </div>
         <a
           href="https://ko-fi.com/cjwu"
           target="_blank"
