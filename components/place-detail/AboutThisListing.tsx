@@ -9,16 +9,7 @@ import {
   type ListingKind,
 } from "@/components/place-detail/listingEdits"
 import { usePlaceTheme } from "@/components/place-detail/placeTheme"
-
-function formatListingDate(value: string) {
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return value
-  return parsed.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  })
-}
+import { formatDateReadable } from "@/lib/utils"
 
 function PersonLink({
   name,
@@ -47,7 +38,7 @@ function EditRow({
 }) {
   return (
     <div>
-      <p className="text-stone-500">{formatListingDate(edit.created_at)}</p>
+      <p className="text-stone-500">{formatDateReadable(edit.created_at)}</p>
       <p className="text-stone-800 [overflow-wrap:anywhere]">
         {edit.user?.display_name ? (
           <>
@@ -81,8 +72,8 @@ export function AboutThisListing({
   suggestHref: string
 }) {
   const theme = usePlaceTheme()
-  const created = createdAt ? formatListingDate(createdAt) : null
-  const updated = updatedAt ? formatListingDate(updatedAt) : created
+  const created = createdAt ? formatDateReadable(createdAt) : null
+  const updated = updatedAt ? formatDateReadable(updatedAt) : created
   const showCreated = Boolean(created && updated && created !== updated)
   const shown = (edits || []).slice(0, 3)
   const rest = (edits || []).slice(3)

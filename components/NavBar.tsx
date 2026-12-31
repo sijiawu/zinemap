@@ -75,9 +75,21 @@ export default function NavBar() {
     if (path === '/') {
       return pathname === '/';
     }
-    // Use exact match for paths that might conflict
-    if (path === '/zines' || path === '/zinesters') {
-      return pathname === path;
+    // Directory and detail routes use different prefixes (e.g. /events vs /event/…).
+    if (path === '/stores') {
+      return pathname.startsWith('/store') || pathname.startsWith('/shops');
+    }
+    if (path === '/libraries') {
+      return pathname.startsWith('/library');
+    }
+    if (path === '/events') {
+      return pathname.startsWith('/event');
+    }
+    if (path === '/zines') {
+      return pathname === '/zines' || pathname.startsWith('/zine/');
+    }
+    if (path === '/zinesters') {
+      return pathname === '/zinesters' || pathname.startsWith('/zinester/');
     }
     return pathname.startsWith(path);
   };

@@ -52,13 +52,19 @@ export function PlaceCrumb({
 }) {
   const theme = usePlaceTheme()
   return (
-    <p className="mb-4 text-sm text-stone-500">
+    <nav aria-label="Breadcrumb" className="mb-4 text-sm">
+      <Link href="/map" className={theme.crumb}>
+        Map
+      </Link>
+      <span className="px-1.5 text-stone-400">›</span>
       <Link href={href} className={theme.crumb}>
         {label}
       </Link>
       <span className="px-1.5 text-stone-400">›</span>
-      {name}
-    </p>
+      <span className="text-stone-500" aria-current="page">
+        {name}
+      </span>
+    </nav>
   )
 }
 

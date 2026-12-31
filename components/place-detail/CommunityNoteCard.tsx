@@ -5,7 +5,7 @@ import Link from "next/link"
 import { Edit, Trash2, User } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CommunityNote } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import { cn, formatDateReadable } from "@/lib/utils"
 import { usePlaceTheme } from "@/components/place-detail/placeTheme"
 
 export function CommunityNoteCard({
@@ -52,7 +52,7 @@ export function CommunityNoteCard({
                 {note.user?.permalink ? (
                   <Link
                     href={`/profile/${note.user.permalink}`}
-                    className={cn("hover:underline", theme.hoverText)}
+                    className={cn("font-medium", theme.link)}
                   >
                     {note.user.display_name || "Anonymous"}
                   </Link>
@@ -67,7 +67,7 @@ export function CommunityNoteCard({
               |
             </span>
             <time className="rounded-full bg-stone-100 px-2 py-1 font-sans text-xs text-stone-600">
-              {new Date(note.submitted_at).toLocaleDateString()}
+              {formatDateReadable(note.submitted_at)}
             </time>
             {badge}
           </div>
