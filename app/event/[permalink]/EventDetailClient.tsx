@@ -979,17 +979,7 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
         ) : null}
       </PlaceDetailLayout>
       {deletingNote ? (
-        <DeleteNoteDialog
-          onCancel={cancelDeleteNote}
-          onConfirm={confirmDeleteNote}
-          {...(deletingNote.id === organizerNote?.id
-            ? {
-                title: "Delete Note from the Organizer",
-                description:
-                  "Are you sure you want to delete this organizer note? This action cannot be undone.",
-              }
-            : {})}
-        />
+        <DeleteNoteDialog onCancel={cancelDeleteNote} onConfirm={confirmDeleteNote} />
       ) : null}
       {event.poster_image ? (
         <EventPosterModal

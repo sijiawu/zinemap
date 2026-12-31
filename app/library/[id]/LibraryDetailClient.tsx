@@ -638,17 +638,7 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
         </div>
       </PlaceDetailLayout>
       {deletingNote ? (
-        <DeleteNoteDialog
-          onCancel={cancelDeleteNote}
-          onConfirm={confirmDeleteNote}
-          {...(deletingNote.id === libraryNote?.id
-            ? {
-                title: "Delete Note from the Library",
-                description:
-                  "Are you sure you want to delete this note from the library? This action cannot be undone.",
-              }
-            : {})}
-        />
+        <DeleteNoteDialog onCancel={cancelDeleteNote} onConfirm={confirmDeleteNote} />
       ) : null}
     </>
   )

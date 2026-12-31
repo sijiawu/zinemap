@@ -634,17 +634,7 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
         </div>
       </PlaceDetailLayout>
       {deletingNote ? (
-        <DeleteNoteDialog
-          onCancel={cancelDeleteNote}
-          onConfirm={confirmDeleteNote}
-          {...(deletingNote.id === shopNote?.id
-            ? {
-                title: "Delete Note from the Shop",
-                description:
-                  "Are you sure you want to delete this note from the shop? This action cannot be undone.",
-              }
-            : {})}
-        />
+        <DeleteNoteDialog onCancel={cancelDeleteNote} onConfirm={confirmDeleteNote} />
       ) : null}
     </>
   )
