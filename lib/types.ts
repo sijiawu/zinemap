@@ -139,6 +139,13 @@ export interface LibraryTag {
   tag: Tag
 }
 
+export interface CommunityNoteImage {
+  id: string
+  note_id?: string
+  storage_path: string
+  position: number
+}
+
 export interface CommunityNote {
   id: string
   store_id?: string
@@ -149,6 +156,7 @@ export interface CommunityNote {
   anonymous: boolean
   has_stocked_here: boolean
   submitted_at: string
+  images: CommunityNoteImage[]
   user?: {
     id: string
     display_name: string | null

@@ -6,6 +6,8 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CommunityNote } from "@/lib/types"
 import { CommunityNoteCard } from "@/components/place-detail/CommunityNoteCard"
+import { NotePhotoPicker } from "@/components/place-detail/NotePhotoPicker"
+import type { NotePhotoDraft } from "@/lib/communityNoteImages"
 import { cn } from "@/lib/utils"
 import { usePlaceTheme } from "@/components/place-detail/placeTheme"
 
@@ -21,6 +23,8 @@ export function StaffNoteSection({
   onCancelEdit,
   onEdit,
   onDelete,
+  editPhotos,
+  onEditPhotosChange,
 }: {
   title: string
   note: CommunityNote
@@ -33,6 +37,8 @@ export function StaffNoteSection({
   onCancelEdit: () => void
   onEdit: () => void
   onDelete: () => void
+  editPhotos: NotePhotoDraft[]
+  onEditPhotosChange: (photos: NotePhotoDraft[]) => void
 }) {
   const theme = usePlaceTheme()
   return (
@@ -52,6 +58,7 @@ export function StaffNoteSection({
               maxLength={1000}
               required
             />
+            <NotePhotoPicker photos={editPhotos} onChange={onEditPhotosChange} />
             {editError ? <p className="text-sm text-red-600">{editError}</p> : null}
             <div className="flex justify-end gap-2">
               <Button

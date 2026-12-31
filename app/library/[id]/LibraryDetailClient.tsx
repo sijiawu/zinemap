@@ -9,6 +9,12 @@ import { supabase } from "@/lib/supabaseClient"
 import { useSupabaseUser } from "@/hooks/useSupabaseUser"
 
 import { Library, LibraryTag, CommunityNote } from "@/lib/types"
+import {
+  draftsFromImages,
+  revokePhotoDrafts,
+  type NotePhotoDraft,
+} from "@/lib/communityNoteImages"
+import { deleteNoteAndPhotos, fetchCommunityNotes, persistNotePhotos } from "@/lib/communityNotes"
 import { sortTagsByConfiguredOrder } from "@/lib/utils"
 import { PageLoader } from "@/components/loading/PageLoader"
 import { SuggestEditCta } from "@/components/SuggestEditCta"
@@ -49,6 +55,7 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
   const [noteError, setNoteError] = useState<string | null>(null)
   const [noteSubmitted, setNoteSubmitted] = useState(false)
   const [userHasNote, setUserHasNote] = useState(false)
+  const [createPhotos, setCreatePhotos] = useState<NotePhotoDraft[]>([])
   
   // Edit note state
   const [editingNote, setEditingNote] = useState<CommunityNote | null>(null)
@@ -56,6 +63,7 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
   const [editAnonymous, setEditAnonymous] = useState(false)
   const [editHasVisitedHere, setEditHasVisitedHere] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
+  const [editPhotos, setEditPhotos] = useState<NotePhotoDraft[]>([])
   
   // Delete note state
   const [deletingNote, setDeletingNote] = useState<CommunityNote | null>(null)
@@ -150,61 +158,15 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
             setLibraryTags(transformedTags)
           }
 
-          // Fetch library notes
-          const { data: notesData, error: notesError } = await supabase
-            .from('community_notes')
-            .select(`
-              id,
-              library_id,
-              user_id,
-              text,
-              anonymous,
-              has_stocked_here,
-              submitted_at
-            `)
-            .eq('library_id', libraryData.id)
-            .order('submitted_at', { ascending: false })
-
-
+          const { notes: transformedNotes, error: notesError } = await fetchCommunityNotes({
+            library_id: libraryData.id,
+          })
 
           if (notesError) {
             console.warn('Error fetching notes (table may not exist yet):', notesError)
             setLibraryNote(null)
             setNotes([])
-          } else if (notesData) {
-
-            
-            // Fetch user profiles for notes that have user_id
-            const userIds = notesData
-              .filter((note: any) => note.user_id && !note.anonymous)
-              .map((note: any) => note.user_id)
-            
-            let userProfiles: any = {}
-            if (userIds.length > 0) {
-              const { data: profilesData } = await supabase
-                .from('profiles')
-                .select('id, display_name, profile_image, permalink')
-                .in('id', userIds)
-              
-              if (profilesData) {
-                userProfiles = profilesData.reduce((acc: any, profile: any) => {
-                  acc[profile.id] = profile
-                  return acc
-                }, {})
-              }
-            }
-            
-            const transformedNotes = notesData.map((note: any) => ({
-              id: note.id,
-              library_id: note.library_id,
-              user_id: note.user_id,
-              text: note.text,
-              anonymous: note.anonymous,
-              has_stocked_here: note.has_stocked_here || false,
-              submitted_at: note.submitted_at,
-              user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-            }))
-
+          } else {
             const split = pickStaffNote(transformedNotes, staffUserId)
             setLibraryNote(split.staffNote)
             setNotes(split.communityNotes)
@@ -253,7 +215,7 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
     }
 
     try {
-      const { error } = await supabase
+      const { data: inserted, error } = await supabase
         .from('community_notes')
         .insert({
           library_id: library.id,
@@ -263,11 +225,20 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
           anonymous: isAnonymous,
           has_stocked_here: hasVisitedHere,
         })
+        .select('id')
+        .single()
 
-      if (error) {
+      if (error || !inserted) {
         console.error('Error submitting note:', error)
         setNoteError('Failed to submit note. Please try again.')
         return
+      }
+
+      try {
+        await persistNotePhotos(inserted.id, user?.id, createPhotos)
+      } catch (photoError) {
+        console.error('Error uploading note photos:', photoError)
+        setNoteError('Note saved, but photos failed to upload. You can edit the note to try again.')
       }
 
       setNoteSubmitted(true)
@@ -276,60 +247,16 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
       setIsAnonymous(false)
       setHasVisitedHere(false)
       setUserHasNote(true)
+      revokePhotoDrafts(createPhotos)
+      setCreatePhotos([])
 
-      // Refresh notes
-      const { data: notesData } = await supabase
-        .from('community_notes')
-        .select(`
-          id,
-          library_id,
-          user_id,
-          text,
-          anonymous,
-          has_stocked_here,
-          submitted_at
-        `)
-        .eq('library_id', library.id)
-        .order('submitted_at', { ascending: false })
-
-      if (notesData) {
-        // Fetch user profiles for notes that have user_id
-        const userIds = notesData
-          .filter((note: any) => note.user_id && !note.anonymous)
-          .map((note: any) => note.user_id)
-        
-        let userProfiles: any = {}
-        if (userIds.length > 0) {
-          const { data: profilesData } = await supabase
-            .from('profiles')
-            .select('id, display_name, profile_image, permalink')
-            .in('id', userIds)
-          
-          if (profilesData) {
-            userProfiles = profilesData.reduce((acc: any, profile: any) => {
-              acc[profile.id] = profile
-              return acc
-            }, {})
-          }
-        }
-        
-        const transformedNotes = notesData.map((note: any) => ({
-          id: note.id,
-          library_id: note.library_id,
-          user_id: note.user_id,
-          text: note.text,
-          anonymous: note.anonymous,
-          has_stocked_here: note.has_stocked_here || false,
-          submitted_at: note.submitted_at,
-          user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-        }))
-        const split = pickStaffNote(
-          transformedNotes,
-          isOwner && library.submitted_by ? library.submitted_by : null
-        )
-        setLibraryNote(split.staffNote)
-        setNotes(split.communityNotes)
-      }
+      const { notes: transformedNotes } = await fetchCommunityNotes({ library_id: library.id })
+      const split = pickStaffNote(
+        transformedNotes,
+        isOwner && library.submitted_by ? library.submitted_by : null
+      )
+      setLibraryNote(split.staffNote)
+      setNotes(split.communityNotes)
     } catch (err) {
       console.error('Error submitting note:', err)
       setNoteError('Failed to submit note. Please try again.')
@@ -342,6 +269,8 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
     setEditAnonymous(note.anonymous)
     setEditHasVisitedHere(note.has_stocked_here)
     setEditError(null)
+    revokePhotoDrafts(editPhotos)
+    setEditPhotos(draftsFromImages(note.images))
   }
 
   const handleUpdateNote = async (e: React.FormEvent) => {
@@ -370,62 +299,35 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
         return
       }
 
-      const { data: notesData } = await supabase
-        .from('community_notes')
-        .select(`
-          id,
-          library_id,
-          user_id,
-          text,
-          anonymous,
-          has_stocked_here,
-          submitted_at
-        `)
-        .eq('library_id', library?.id)
-        .order('submitted_at', { ascending: false })
+      try {
+        await persistNotePhotos(
+          editingNote.id,
+          user?.id,
+          editPhotos,
+          editingNote.images.map((image) => image.storage_path)
+        )
+      } catch (photoError) {
+        console.error('Error updating note photos:', photoError)
+        setEditError('Note saved, but photos failed to update. Please try again.')
+        return
+      }
 
-      if (notesData) {
-        const userIds = notesData
-          .filter((note: any) => note.user_id && !note.anonymous)
-          .map((note: any) => note.user_id)
-
-        let userProfiles: any = {}
-        if (userIds.length > 0) {
-          const { data: profilesData } = await supabase
-            .from('profiles')
-            .select('id, display_name, profile_image, permalink')
-            .in('id', userIds)
-
-          if (profilesData) {
-            userProfiles = profilesData.reduce((acc: any, profile: any) => {
-              acc[profile.id] = profile
-              return acc
-            }, {})
-          }
-        }
-
-        const transformedNotes = notesData.map((note: any) => ({
-          id: note.id,
-          library_id: note.library_id,
-          user_id: note.user_id,
-          text: note.text,
-          anonymous: note.anonymous,
-          has_stocked_here: note.has_stocked_here || false,
-          submitted_at: note.submitted_at,
-          user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-        }))
+      if (library?.id) {
+        const { notes: transformedNotes } = await fetchCommunityNotes({ library_id: library.id })
         const split = pickStaffNote(
           transformedNotes,
-          isOwner && library?.submitted_by ? library.submitted_by : null
+          isOwner && library.submitted_by ? library.submitted_by : null
         )
         setLibraryNote(split.staffNote)
         setNotes(split.communityNotes)
       }
 
+      revokePhotoDrafts(editPhotos)
       setEditingNote(null)
       setEditText("")
       setEditAnonymous(false)
       setEditHasVisitedHere(false)
+      setEditPhotos([])
     } catch (err) {
       console.error('Error updating note:', err)
       setEditError('Failed to update note. Please try again.')
@@ -433,11 +335,13 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
   }
 
   const handleCancelEdit = () => {
+    revokePhotoDrafts(editPhotos)
     setEditingNote(null)
     setEditText("")
     setEditAnonymous(false)
     setEditHasVisitedHere(false)
     setEditError(null)
+    setEditPhotos([])
   }
 
   const handleDeleteNote = (note: CommunityNote) => {
@@ -448,18 +352,8 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
     if (!deletingNote) return
 
     try {
-      const { error } = await supabase
-        .from('community_notes')
-        .delete()
-        .eq('id', deletingNote.id)
-        .eq('user_id', user?.id)
+      await deleteNoteAndPhotos(deletingNote, user?.id)
 
-      if (error) {
-        console.error('Error deleting note:', error)
-        return
-      }
-
-      // Remove from local state
       setNotes(prev => prev.filter(note => note.id !== deletingNote.id))
       setLibraryNote(prev => prev?.id === deletingNote.id ? null : prev)
       
@@ -579,6 +473,8 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
             onCancelEdit={handleCancelEdit}
             onEdit={() => handleEditNote(libraryNote)}
             onDelete={() => handleDeleteNote(libraryNote)}
+            editPhotos={editPhotos}
+            onEditPhotosChange={setEditPhotos}
           />
         ) : null}
         <PlaceTermsList title="Library services" groups={serviceGroups} />
@@ -623,6 +519,8 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
               setIsAnonymous(false)
               setHasVisitedHere(false)
               setNoteError(null)
+              revokePhotoDrafts(createPhotos)
+              setCreatePhotos([])
             }}
             editingNote={editingNote}
             editText={editText}
@@ -634,6 +532,10 @@ export default function LibraryDetailClient({ libraryId }: { libraryId: string }
             onCancelEdit={handleCancelEdit}
             onEdit={handleEditNote}
             onDelete={handleDeleteNote}
+            createPhotos={createPhotos}
+            onCreatePhotosChange={setCreatePhotos}
+            editPhotos={editPhotos}
+            onEditPhotosChange={setEditPhotos}
           />
         </div>
       </PlaceDetailLayout>

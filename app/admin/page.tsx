@@ -31,7 +31,7 @@ import {
   getTagCategoryDisplay,
 } from "@/lib/utils"
 import { PageLoader } from "@/components/loading/PageLoader"
-import { EventPosterModal } from "@/components/EventPosterModal"
+import { PhotoLightbox } from "@/components/PhotoLightbox"
 
 type ListingType = "store" | "library" | "event"
 type ModerationStatus = "pending" | "approved" | "flagged"
@@ -209,11 +209,10 @@ function EventPosterAndSeries({
         ) : null}
       </div>
       {posterImage ? (
-        <EventPosterModal
+        <PhotoLightbox
           open={posterOpen}
           onClose={() => setPosterOpen(false)}
-          src={posterImage}
-          alt={`${posterAlt} poster`}
+          images={[{ src: posterImage, alt: `${posterAlt} poster` }]}
         />
       ) : null}
     </div>

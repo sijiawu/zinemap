@@ -8,13 +8,19 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { useSupabaseUser } from "@/hooks/useSupabaseUser"
 import { supabase } from "@/lib/supabaseClient"
 import { Event, CommunityNote, EventAttendee } from "@/lib/types"
+import {
+  draftsFromImages,
+  revokePhotoDrafts,
+  type NotePhotoDraft,
+} from "@/lib/communityNoteImages"
+import { deleteNoteAndPhotos, fetchCommunityNotes, persistNotePhotos } from "@/lib/communityNotes"
 import { cn, formatDateReadable, formatDateWithWeekday, getEventCategoryDisplay, isPastEvent, formatRecurrenceDescription, getNextOccurrenceDate, formatTimeRange, isRecurringEvent, normalizeOccurrenceDates } from "@/lib/utils"
 import { usePlaceTheme } from "@/components/place-detail/placeTheme"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import Link from "next/link"
 import { PageLoader } from "@/components/loading/PageLoader"
 import { EventPosterTile } from "@/components/EventPosterTile"
-import { EventPosterModal } from "@/components/EventPosterModal"
+import { PhotoLightbox } from "@/components/PhotoLightbox"
 import { SuggestEditCta } from "@/components/SuggestEditCta"
 import {
   AboutThisListing,
@@ -63,6 +69,7 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
   const [noteError, setNoteError] = useState<string | null>(null)
   const [noteSubmitted, setNoteSubmitted] = useState(false)
   const [userHasNote, setUserHasNote] = useState(false)
+  const [createPhotos, setCreatePhotos] = useState<NotePhotoDraft[]>([])
   const [isAttending, setIsAttending] = useState(false)
   const [attendeeCount, setAttendeeCount] = useState(0)
   const [attendanceError, setAttendanceError] = useState<string | null>(null)
@@ -73,6 +80,7 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
   const [editText, setEditText] = useState("")
   const [editAnonymous, setEditAnonymous] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
+  const [editPhotos, setEditPhotos] = useState<NotePhotoDraft[]>([])
   const [deletingNote, setDeletingNote] = useState<CommunityNote | null>(null)
   const [showPosterModal, setShowPosterModal] = useState(false)
   const [organizerNote, setOrganizerNote] = useState<CommunityNote | null>(null)
@@ -202,70 +210,20 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
           setSiblingEvents([])
         }
 
-        // Fetch community notes
-        const [{ data: notesData, error: notesError }, organizerIds] = await Promise.all([
-          supabase
-            .from('community_notes')
-            .select(`
-              id,
-              event_id,
-              user_id,
-              text,
-              anonymous,
-              has_stocked_here,
-              submitted_at
-            `)
-            .eq('event_id', eventData.id)
-            .order('submitted_at', { ascending: false }),
+        const [{ notes: processedNotes, error: notesError }, organizerIds] = await Promise.all([
+          fetchCommunityNotes({ event_id: eventData.id }),
           loadOrganizerUserIds(eventData.id),
         ])
 
         if (notesError) {
           console.warn('Error fetching notes (table may not exist yet):', notesError)
-          // Continue without notes if table doesn't exist
           setOrganizerNote(null)
           setNotes([])
-        } else if (notesData) {
-          // Fetch user profiles for notes that have user_id
-          const userIds = notesData
-            .filter((note: any) => note.user_id && !note.anonymous)
-            .map((note: any) => note.user_id)
-          
-          let userProfiles: any = {}
-          if (userIds.length > 0) {
-            const { data: profilesData } = await supabase
-              .from('profiles')
-              .select('id, display_name, permalink, profile_image')
-              .in('id', userIds)
-            
-            if (profilesData) {
-              userProfiles = profilesData.reduce((acc: any, profile: any) => {
-                acc[profile.id] = profile
-                return acc
-              }, {})
-            }
-          }
-          
-          const processedNotes = notesData.map((note: any) => ({
-            id: note.id,
-            event_id: note.event_id,
-            user_id: note.user_id,
-            text: note.text,
-            anonymous: note.anonymous,
-            has_stocked_here: note.has_stocked_here,
-            submitted_at: note.submitted_at,
-            user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-          }))
-          
+        } else {
           splitOrganizerNotes(processedNotes, organizerIds)
-
-          // Check if current user has a note
           if (user) {
             setUserHasNote(processedNotes.some((note) => note.user_id === user.id))
           }
-        } else {
-          setOrganizerNote(null)
-          setNotes([])
         }
 
         // Fetch attendees
@@ -452,7 +410,7 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
     }
 
     try {
-      const { error } = await supabase
+      const { data: inserted, error } = await supabase
         .from('community_notes')
         .insert({
           event_id: event.id,
@@ -463,11 +421,20 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
           anonymous: isAnonymous,
           has_stocked_here: false
         })
+        .select('id')
+        .single()
 
-      if (error) {
+      if (error || !inserted) {
         console.error('Error submitting note:', error)
-        setNoteError(`Failed to submit note: ${error.message}`)
+        setNoteError(`Failed to submit note: ${error?.message || 'Unknown error'}`)
         return
+      }
+
+      try {
+        await persistNotePhotos(inserted.id, user?.id, createPhotos)
+      } catch (photoError) {
+        console.error('Error uploading note photos:', photoError)
+        setNoteError('Note saved, but photos failed to upload. You can edit the note to try again.')
       }
 
       setNoteSubmitted(true)
@@ -475,55 +442,13 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
       setNoteText("")
       setIsAnonymous(false)
       setUserHasNote(true)
+      revokePhotoDrafts(createPhotos)
+      setCreatePhotos([])
 
-      // Refresh notes
-      const { data: notesData, error: notesError } = await supabase
-        .from('community_notes')
-        .select(`
-          id,
-          event_id,
-          user_id,
-          text,
-          anonymous,
-          has_stocked_here,
-          submitted_at
-        `)
-        .eq('event_id', event.id)
-        .order('submitted_at', { ascending: false })
-
+      const { notes: processedNotes, error: notesError } = await fetchCommunityNotes({ event_id: event.id })
       if (notesError) {
         console.warn('Error refreshing notes:', notesError)
-      } else if (notesData) {
-        // Fetch user profiles for notes that have user_id
-        const userIds = notesData
-          .filter((note: any) => note.user_id && !note.anonymous)
-          .map((note: any) => note.user_id)
-        
-        let userProfiles: any = {}
-        if (userIds.length > 0) {
-          const { data: profilesData } = await supabase
-            .from('profiles')
-            .select('id, display_name, permalink, profile_image')
-            .in('id', userIds)
-          
-          if (profilesData) {
-            userProfiles = profilesData.reduce((acc: any, profile: any) => {
-              acc[profile.id] = profile
-              return acc
-            }, {})
-          }
-        }
-        
-        const processedNotes = notesData.map((note: any) => ({
-          id: note.id,
-          event_id: note.event_id,
-          user_id: note.user_id,
-          text: note.text,
-          anonymous: note.anonymous,
-          has_stocked_here: note.has_stocked_here,
-          submitted_at: note.submitted_at,
-          user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-        }))
+      } else {
         const authorIds = await loadOrganizerUserIds(event.id)
         splitOrganizerNotes(processedNotes, authorIds)
       }
@@ -539,6 +464,8 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
     setEditText(note.text)
     setEditAnonymous(note.anonymous)
     setEditError(null)
+    revokePhotoDrafts(editPhotos)
+    setEditPhotos(draftsFromImages(note.images))
   }
 
   const handleUpdateNote = async (e: React.FormEvent) => {
@@ -566,66 +493,34 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
         return
       }
 
-      // Refresh notes
-      const { data: notesData, error: notesError } = await supabase
-        .from('community_notes')
-        .select(`
-          id,
-          event_id,
-          user_id,
-          text,
-          anonymous,
-          has_stocked_here,
-          submitted_at
-        `)
-        .eq('event_id', event?.id)
-        .order('submitted_at', { ascending: false })
+      try {
+        await persistNotePhotos(
+          editingNote.id,
+          user?.id,
+          editPhotos,
+          editingNote.images.map((image) => image.storage_path)
+        )
+      } catch (photoError) {
+        console.error('Error updating note photos:', photoError)
+        setEditError('Note saved, but photos failed to update. Please try again.')
+        return
+      }
 
-      if (notesError) {
-        console.warn('Error refreshing notes:', notesError)
-      } else if (notesData) {
-        // Fetch user profiles for notes that have user_id
-        const userIds = notesData
-          .filter((note: any) => note.user_id && !note.anonymous)
-          .map((note: any) => note.user_id)
-        
-        let userProfiles: any = {}
-        if (userIds.length > 0) {
-          const { data: profilesData } = await supabase
-            .from('profiles')
-            .select('id, display_name, permalink, profile_image')
-            .in('id', userIds)
-          
-          if (profilesData) {
-            userProfiles = profilesData.reduce((acc: any, profile: any) => {
-              acc[profile.id] = profile
-              return acc
-            }, {})
-          }
-        }
-        
-        const processedNotes = notesData.map((note: any) => ({
-          id: note.id,
-          event_id: note.event_id,
-          user_id: note.user_id,
-          text: note.text,
-          anonymous: note.anonymous,
-          has_stocked_here: note.has_stocked_here,
-          submitted_at: note.submitted_at,
-          user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-        }))
-        if (event?.id) {
+      if (event?.id) {
+        const { notes: processedNotes, error: notesError } = await fetchCommunityNotes({ event_id: event.id })
+        if (notesError) {
+          console.warn('Error refreshing notes:', notesError)
+        } else {
           const authorIds = await loadOrganizerUserIds(event.id)
           splitOrganizerNotes(processedNotes, authorIds)
-        } else {
-          setNotes(processedNotes)
         }
       }
 
-      // Reset edit state
+      revokePhotoDrafts(editPhotos)
       setEditingNote(null)
       setEditText("")
       setEditAnonymous(false)
+      setEditPhotos([])
     } catch (err) {
       console.error('Error updating note:', err)
       setEditError('Failed to update note. Please try again.')
@@ -633,10 +528,12 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
   }
 
   const handleCancelEdit = () => {
+    revokePhotoDrafts(editPhotos)
     setEditingNote(null)
     setEditText("")
     setEditAnonymous(false)
     setEditError(null)
+    setEditPhotos([])
   }
 
   const handleDeleteNote = (note: CommunityNote) => {
@@ -647,18 +544,8 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
     if (!deletingNote) return
 
     try {
-      const { error } = await supabase
-        .from('community_notes')
-        .delete()
-        .eq('id', deletingNote.id)
-        .eq('user_id', user?.id)
+      await deleteNoteAndPhotos(deletingNote, user?.id)
 
-      if (error) {
-        console.error('Error deleting note:', error)
-        return
-      }
-
-      // Remove from local state
       setOrganizerNote(prev => prev?.id === deletingNote.id ? null : prev)
       setNotes(prev => prev.filter(note => note.id !== deletingNote.id))
       if (event?.id) void loadOrganizerUserIds(event.id)
@@ -928,6 +815,8 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
             onCancelEdit={handleCancelEdit}
             onEdit={() => handleEditNote(organizerNote)}
             onDelete={() => handleDeleteNote(organizerNote)}
+            editPhotos={editPhotos}
+            onEditPhotosChange={setEditPhotos}
           />
         ) : null}
         <SuggestEditCta suggestHref={suggestHref} />
@@ -958,6 +847,8 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
               setNoteText("")
               setIsAnonymous(false)
               setNoteError(null)
+              revokePhotoDrafts(createPhotos)
+              setCreatePhotos([])
             }}
             editingNote={editingNote}
             editText={editText}
@@ -967,6 +858,10 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
             editError={editError}
             onUpdate={handleUpdateNote}
             onCancelEdit={handleCancelEdit}
+            createPhotos={createPhotos}
+            onCreatePhotosChange={setCreatePhotos}
+            editPhotos={editPhotos}
+            onEditPhotosChange={setEditPhotos}
             onEdit={handleEditNote}
             onDelete={handleDeleteNote}
           />
@@ -982,11 +877,10 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
         <DeleteNoteDialog onCancel={cancelDeleteNote} onConfirm={confirmDeleteNote} />
       ) : null}
       {event.poster_image ? (
-        <EventPosterModal
+        <PhotoLightbox
           open={showPosterModal}
           onClose={() => setShowPosterModal(false)}
-          src={event.poster_image}
-          alt={`${event.name} poster`}
+          images={[{ src: event.poster_image, alt: `${event.name} poster` }]}
         />
       ) : null}
     </>

@@ -9,6 +9,12 @@ import { supabase } from "@/lib/supabaseClient"
 import { useSupabaseUser } from "@/hooks/useSupabaseUser"
 
 import { Store, StoreTag, CommunityNote } from "@/lib/types"
+import {
+  draftsFromImages,
+  revokePhotoDrafts,
+  type NotePhotoDraft,
+} from "@/lib/communityNoteImages"
+import { deleteNoteAndPhotos, fetchCommunityNotes, persistNotePhotos } from "@/lib/communityNotes"
 import { sortSplitTagsByCreatorPercentage, sortTagsByConfiguredOrder } from "@/lib/utils"
 import { PageLoader } from "@/components/loading/PageLoader"
 import { SuggestEditCta } from "@/components/SuggestEditCta"
@@ -49,6 +55,7 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
   const [noteError, setNoteError] = useState<string | null>(null)
   const [noteSubmitted, setNoteSubmitted] = useState(false)
   const [userHasNote, setUserHasNote] = useState(false)
+  const [createPhotos, setCreatePhotos] = useState<NotePhotoDraft[]>([])
   
   // Edit note state
   const [editingNote, setEditingNote] = useState<CommunityNote | null>(null)
@@ -56,6 +63,7 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
   const [editAnonymous, setEditAnonymous] = useState(false)
   const [editHasStockedHere, setEditHasStockedHere] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
+  const [editPhotos, setEditPhotos] = useState<NotePhotoDraft[]>([])
   
   // Delete note state
   const [deletingNote, setDeletingNote] = useState<CommunityNote | null>(null)
@@ -150,62 +158,15 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
             setStoreTags(transformedTags)
           }
 
-          // Fetch store notes
-          const { data: notesData, error: notesError } = await supabase
-            .from('community_notes')
-            .select(`
-              id,
-              store_id,
-              user_id,
-              text,
-              anonymous,
-              has_stocked_here,
-              submitted_at
-            `)
-            .eq('store_id', storeData.id)
-            .order('submitted_at', { ascending: false })
-
-
+          const { notes: transformedNotes, error: notesError } = await fetchCommunityNotes({
+            store_id: storeData.id,
+          })
 
           if (notesError) {
             console.warn('Error fetching notes (table may not exist yet):', notesError)
-            // Continue without notes if table doesn't exist
             setShopNote(null)
             setNotes([])
-          } else if (notesData) {
-
-            
-            // Fetch user profiles for notes that have user_id
-            const userIds = notesData
-              .filter((note: any) => note.user_id && !note.anonymous)
-              .map((note: any) => note.user_id)
-            
-            let userProfiles: any = {}
-            if (userIds.length > 0) {
-              const { data: profilesData } = await supabase
-                .from('profiles')
-                .select('id, display_name, permalink, profile_image')
-                .in('id', userIds)
-              
-              if (profilesData) {
-                userProfiles = profilesData.reduce((acc: any, profile: any) => {
-                  acc[profile.id] = profile
-                  return acc
-                }, {})
-              }
-            }
-            
-            const transformedNotes = notesData.map((note: any) => ({
-              id: note.id,
-              store_id: note.store_id,
-              user_id: note.user_id,
-              text: note.text,
-              anonymous: note.anonymous,
-              has_stocked_here: note.has_stocked_here || false,
-              submitted_at: note.submitted_at,
-              user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-            }))
-
+          } else {
             const split = pickStaffNote(transformedNotes, staffUserId)
             setShopNote(split.staffNote)
             setNotes(split.communityNotes)
@@ -249,7 +210,7 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
     }
 
     try {
-      const { error } = await supabase
+      const { data: inserted, error } = await supabase
         .from('community_notes')
         .insert({
           store_id: store.id,
@@ -258,11 +219,20 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
           anonymous: isAnonymous,
           has_stocked_here: hasStockedHere
         })
+        .select('id')
+        .single()
 
-      if (error) {
+      if (error || !inserted) {
         console.error('Error submitting note:', error)
         setNoteError('Failed to submit note. Please try again.')
         return
+      }
+
+      try {
+        await persistNotePhotos(inserted.id, user?.id, createPhotos)
+      } catch (photoError) {
+        console.error('Error uploading note photos:', photoError)
+        setNoteError('Note saved, but photos failed to upload. You can edit the note to try again.')
       }
 
       setNoteSubmitted(true)
@@ -271,60 +241,16 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
       setIsAnonymous(false)
       setHasStockedHere(false)
       setUserHasNote(true)
+      revokePhotoDrafts(createPhotos)
+      setCreatePhotos([])
 
-      // Refresh notes
-      const { data: notesData } = await supabase
-        .from('community_notes')
-        .select(`
-          id,
-          store_id,
-          user_id,
-          text,
-          anonymous,
-          has_stocked_here,
-          submitted_at
-        `)
-        .eq('store_id', store.id)
-        .order('submitted_at', { ascending: false })
-
-      if (notesData) {
-        // Fetch user profiles for notes that have user_id
-        const userIds = notesData
-          .filter((note: any) => note.user_id && !note.anonymous)
-          .map((note: any) => note.user_id)
-        
-        let userProfiles: any = {}
-        if (userIds.length > 0) {
-          const { data: profilesData } = await supabase
-            .from('profiles')
-            .select('id, display_name, permalink, profile_image')
-            .in('id', userIds)
-          
-          if (profilesData) {
-            userProfiles = profilesData.reduce((acc: any, profile: any) => {
-              acc[profile.id] = profile
-              return acc
-            }, {})
-          }
-        }
-        
-        const transformedNotes = notesData.map((note: any) => ({
-          id: note.id,
-          store_id: note.store_id,
-          user_id: note.user_id,
-          text: note.text,
-          anonymous: note.anonymous,
-          has_stocked_here: note.has_stocked_here || false,
-          submitted_at: note.submitted_at,
-          user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-        }))
-        const split = pickStaffNote(
-          transformedNotes,
-          isOwner && store.submitted_by ? store.submitted_by : null
-        )
-        setShopNote(split.staffNote)
-        setNotes(split.communityNotes)
-      }
+      const { notes: transformedNotes } = await fetchCommunityNotes({ store_id: store.id })
+      const split = pickStaffNote(
+        transformedNotes,
+        isOwner && store.submitted_by ? store.submitted_by : null
+      )
+      setShopNote(split.staffNote)
+      setNotes(split.communityNotes)
     } catch (err) {
       console.error('Error submitting note:', err)
       setNoteError('Failed to submit note. Please try again.')
@@ -337,6 +263,8 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
     setEditAnonymous(note.anonymous)
     setEditHasStockedHere(note.has_stocked_here)
     setEditError(null)
+    revokePhotoDrafts(editPhotos)
+    setEditPhotos(draftsFromImages(note.images))
   }
 
   const handleUpdateNote = async (e: React.FormEvent) => {
@@ -365,65 +293,35 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
         return
       }
 
-      // Refresh notes
-      const { data: notesData } = await supabase
-        .from('community_notes')
-        .select(`
-          id,
-          store_id,
-          user_id,
-          text,
-          anonymous,
-          has_stocked_here,
-          submitted_at
-        `)
-        .eq('store_id', store?.id)
-        .order('submitted_at', { ascending: false })
+      try {
+        await persistNotePhotos(
+          editingNote.id,
+          user?.id,
+          editPhotos,
+          editingNote.images.map((image) => image.storage_path)
+        )
+      } catch (photoError) {
+        console.error('Error updating note photos:', photoError)
+        setEditError('Note saved, but photos failed to update. Please try again.')
+        return
+      }
 
-      if (notesData) {
-        // Fetch user profiles for notes that have user_id
-        const userIds = notesData
-          .filter((note: any) => note.user_id && !note.anonymous)
-          .map((note: any) => note.user_id)
-        
-        let userProfiles: any = {}
-        if (userIds.length > 0) {
-          const { data: profilesData } = await supabase
-            .from('profiles')
-            .select('id, display_name, permalink, profile_image')
-            .in('id', userIds)
-          
-          if (profilesData) {
-            userProfiles = profilesData.reduce((acc: any, profile: any) => {
-              acc[profile.id] = profile
-              return acc
-            }, {})
-          }
-        }
-        
-        const transformedNotes = notesData.map((note: any) => ({
-          id: note.id,
-          store_id: note.store_id,
-          user_id: note.user_id,
-          text: note.text,
-          anonymous: note.anonymous,
-          has_stocked_here: note.has_stocked_here || false,
-          submitted_at: note.submitted_at,
-          user: note.user_id && !note.anonymous ? userProfiles[note.user_id] : null
-        }))
+      if (store?.id) {
+        const { notes: transformedNotes } = await fetchCommunityNotes({ store_id: store.id })
         const split = pickStaffNote(
           transformedNotes,
-          isOwner && store?.submitted_by ? store.submitted_by : null
+          isOwner && store.submitted_by ? store.submitted_by : null
         )
         setShopNote(split.staffNote)
         setNotes(split.communityNotes)
       }
 
-      // Reset edit state
+      revokePhotoDrafts(editPhotos)
       setEditingNote(null)
       setEditText("")
       setEditAnonymous(false)
       setEditHasStockedHere(false)
+      setEditPhotos([])
     } catch (err) {
       console.error('Error updating note:', err)
       setEditError('Failed to update note. Please try again.')
@@ -431,11 +329,13 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
   }
 
   const handleCancelEdit = () => {
+    revokePhotoDrafts(editPhotos)
     setEditingNote(null)
     setEditText("")
     setEditAnonymous(false)
     setEditHasStockedHere(false)
     setEditError(null)
+    setEditPhotos([])
   }
 
   const handleDeleteNote = (note: CommunityNote) => {
@@ -446,16 +346,7 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
     if (!deletingNote) return
 
     try {
-      const { error } = await supabase
-        .from('community_notes')
-        .delete()
-        .eq('id', deletingNote.id)
-        .eq('user_id', user?.id)
-
-      if (error) {
-        console.error('Error deleting note:', error)
-        return
-      }
+      await deleteNoteAndPhotos(deletingNote, user?.id)
 
       // Remove from local state
       setNotes(prev => prev.filter(note => note.id !== deletingNote.id))
@@ -575,6 +466,8 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
             onCancelEdit={handleCancelEdit}
             onEdit={() => handleEditNote(shopNote)}
             onDelete={() => handleDeleteNote(shopNote)}
+            editPhotos={editPhotos}
+            onEditPhotosChange={setEditPhotos}
           />
         ) : null}
         <PlaceTermsList title="Stocking terms" groups={stockingGroups} />
@@ -619,6 +512,8 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
               setIsAnonymous(false)
               setHasStockedHere(false)
               setNoteError(null)
+              revokePhotoDrafts(createPhotos)
+              setCreatePhotos([])
             }}
             editingNote={editingNote}
             editText={editText}
@@ -630,6 +525,10 @@ export default function StoreDetailClient({ storeId }: { storeId: string }) {
             onCancelEdit={handleCancelEdit}
             onEdit={handleEditNote}
             onDelete={handleDeleteNote}
+            createPhotos={createPhotos}
+            onCreatePhotosChange={setCreatePhotos}
+            editPhotos={editPhotos}
+            onEditPhotosChange={setEditPhotos}
           />
         </div>
       </PlaceDetailLayout>

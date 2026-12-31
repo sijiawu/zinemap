@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CommunityNote } from "@/lib/types"
 import { CommunityNoteCard } from "@/components/place-detail/CommunityNoteCard"
+import { NotePhotoPicker } from "@/components/place-detail/NotePhotoPicker"
+import type { NotePhotoDraft } from "@/lib/communityNoteImages"
 import { cn } from "@/lib/utils"
 import { usePlaceTheme } from "@/components/place-detail/placeTheme"
 
@@ -46,6 +48,10 @@ export function CommunityNotesSection({
   onCancelEdit,
   onEdit,
   onDelete,
+  createPhotos,
+  onCreatePhotosChange,
+  editPhotos,
+  onEditPhotosChange,
 }: {
   notes: CommunityNote[]
   userId?: string | null
@@ -74,6 +80,10 @@ export function CommunityNotesSection({
   onCancelEdit: () => void
   onEdit: (note: CommunityNote) => void
   onDelete: (note: CommunityNote) => void
+  createPhotos: NotePhotoDraft[]
+  onCreatePhotosChange: (photos: NotePhotoDraft[]) => void
+  editPhotos: NotePhotoDraft[]
+  onEditPhotosChange: (photos: NotePhotoDraft[]) => void
 }) {
   return (
     <section>
@@ -112,6 +122,8 @@ export function CommunityNotesSection({
                   onAnonymousChange={onEditAnonymousChange}
                   extra={extraEdit}
                   error={editError}
+                  photos={editPhotos}
+                  onPhotosChange={onEditPhotosChange}
                   onSubmit={onUpdate}
                   onCancel={onCancelEdit}
                   submitLabel="Save Changes"
@@ -146,6 +158,8 @@ export function CommunityNotesSection({
           onAnonymousChange={onAnonymousChange}
           extra={extraCreate}
           error={noteError}
+          photos={createPhotos}
+          onPhotosChange={onCreatePhotosChange}
           onSubmit={onSubmit}
           onCancel={onCancelCreate}
           submitLabel="Save note"
@@ -164,6 +178,8 @@ function NoteForm({
   onAnonymousChange,
   extra,
   error,
+  photos,
+  onPhotosChange,
   onSubmit,
   onCancel,
   submitLabel,
@@ -176,6 +192,8 @@ function NoteForm({
   onAnonymousChange: (value: boolean) => void
   extra?: NoteExtraField
   error: string | null
+  photos: NotePhotoDraft[]
+  onPhotosChange: (photos: NotePhotoDraft[]) => void
   onSubmit: (event: FormEvent) => void
   onCancel: () => void
   submitLabel: string
@@ -198,6 +216,7 @@ function NoteForm({
         required
       />
       <div className="text-right text-xs text-stone-500">{text.length}/1000 characters</div>
+      <NotePhotoPicker photos={photos} onChange={onPhotosChange} />
       <div className="flex flex-col items-end justify-end gap-3 sm:flex-row sm:flex-wrap">
         {extra ? (
           <div className="flex items-center space-x-2">
