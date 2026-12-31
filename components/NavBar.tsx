@@ -4,7 +4,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { useSupabaseUser } from "@/hooks/useSupabaseUser"
 import { supabase } from "@/lib/supabaseClient"
-import { useRouter, usePathname } from "next/navigation"
+import { useRouter, usePathname, useSelectedLayoutSegment } from "next/navigation"
 import { useCallback, useState, useEffect } from "react"
 import { LogIn, LogOut } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -18,6 +18,28 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+
+/** First path segment → nav href. Covers directory, alias, and detail routes. */
+const NAV_SECTION: Record<string, string> = {
+  map: "/map",
+  shops: "/stores",
+  stores: "/stores",
+  store: "/stores",
+  libraries: "/libraries",
+  library: "/libraries",
+  events: "/events",
+  event: "/events",
+  zines: "/zines",
+  zine: "/zines",
+  zinesters: "/zinesters",
+  zinester: "/zinesters",
+  stories: "/stories",
+}
+
+function routeSegment(pathname: string, layoutSegment: string | null) {
+  if (layoutSegment) return layoutSegment
+  return pathname.replace(/\/+$/, "").split("/").filter(Boolean)[0] ?? ""
+}
 
 export default function NavBar() {
   const { user, loading } = useSupabaseUser();
@@ -61,6 +83,7 @@ export default function NavBar() {
   }, [user?.id]);
   const router = useRouter();
   const pathname = usePathname();
+  const layoutSegment = useSelectedLayoutSegment();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   
@@ -72,26 +95,8 @@ export default function NavBar() {
   }, [router]);
 
   const isActive = (path: string) => {
-    if (path === '/') {
-      return pathname === '/';
-    }
-    // Directory and detail routes use different prefixes (e.g. /events vs /event/…).
-    if (path === '/stores') {
-      return pathname.startsWith('/store') || pathname.startsWith('/shops');
-    }
-    if (path === '/libraries') {
-      return pathname.startsWith('/library');
-    }
-    if (path === '/events') {
-      return pathname.startsWith('/event');
-    }
-    if (path === '/zines') {
-      return pathname === '/zines' || pathname.startsWith('/zine/');
-    }
-    if (path === '/zinesters') {
-      return pathname === '/zinesters' || pathname.startsWith('/zinester/');
-    }
-    return pathname.startsWith(path);
+    if (path === '/') return pathname === '/';
+    return NAV_SECTION[routeSegment(pathname, layoutSegment)] === path;
   };
 
   // Get the current active page name
@@ -136,7 +141,7 @@ export default function NavBar() {
                 Map
               </Link>
               <Link 
-                href="/stores" 
+                href="/shops" 
                 className={`font-gloria text-lg transition-all duration-200 hover:scale-105 ${
                   isActive('/stores') 
                     ? 'text-rose-600 font-bold' 
@@ -293,7 +298,7 @@ export default function NavBar() {
                   Map
                 </Link>
                 <Link 
-                  href="/stores" 
+                  href="/shops" 
                   onClick={() => setMobileMenuOpen(false)}
                   className={`font-gloria text-base py-2.5 px-3 rounded-md transition-all ${
                     isActive('/stores') 
