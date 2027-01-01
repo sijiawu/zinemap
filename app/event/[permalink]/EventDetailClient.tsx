@@ -678,12 +678,12 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
                 <button
                   type="button"
                   onClick={() => setShowPosterModal(true)}
-                  className="flex h-full min-h-0 max-w-[14rem] items-end overflow-hidden rounded-lg border border-stone-200 bg-white"
+                  className="w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-100 shadow-sm"
                 >
                   <img
                     src={event.poster_image}
                     alt={`${event.name} poster`}
-                    className="h-0 min-h-full w-auto max-w-full object-contain"
+                    className="h-auto w-full"
                   />
                 </button>
               ) : null
@@ -705,7 +705,7 @@ export default function EventDetailClient({ eventId }: { eventId: string }) {
               </>
             }
             actions={
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {!user ? (
                   <EventPrimaryButton asChild>
                     <Link href="/login">{past ? "Sign in to mark attendance" : "I'm going"}</Link>

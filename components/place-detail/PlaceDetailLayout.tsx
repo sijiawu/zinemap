@@ -89,13 +89,13 @@ export function PlaceIdent({
     <div
       className={cn(
         "min-w-0",
-        poster && "grid grid-cols-[auto_minmax(0,1fr)] items-stretch gap-3.5"
+        poster && "flex flex-col items-start gap-3.5 sm:flex-row sm:gap-6"
       )}
     >
-      {poster ? <div className="flex min-h-0 min-w-0 items-end">{poster}</div> : null}
-      <div className="flex min-w-0 flex-col">
+      {poster ? <div className="w-40 shrink-0 sm:w-48">{poster}</div> : null}
+      <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h1 className="mb-1 text-2xl font-semibold leading-tight text-stone-800">{name}</h1>
             <p className="mb-2 flex items-start gap-1.5 text-stone-600">
               <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
@@ -109,7 +109,7 @@ export function PlaceIdent({
             <PlaceCopyLinkButton />
           </div>
         </div>
-        {actions ? <div className="mt-auto">{actions}</div> : null}
+        {actions ? <div className="mt-3">{actions}</div> : null}
       </div>
     </div>
   )
