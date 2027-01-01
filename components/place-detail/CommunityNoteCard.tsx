@@ -11,7 +11,7 @@ import {
   notePhotoThumbUrl,
   storageImageUrl,
 } from "@/lib/communityNoteImages"
-import { cn, formatDateReadable } from "@/lib/utils"
+import { autoLinkText, cn, formatDateReadable } from "@/lib/utils"
 import { usePlaceTheme } from "@/components/place-detail/placeTheme"
 
 const PHOTO_GAP = 6
@@ -129,8 +129,8 @@ export function CommunityNoteCard({
         ) : null}
       </header>
       <div className="min-w-0 overflow-hidden pl-11">
-        <p className="whitespace-pre-wrap leading-relaxed text-stone-700 [overflow-wrap:anywhere]">
-          {note.text}
+        <p className="whitespace-pre-wrap break-words leading-relaxed text-stone-700 [overflow-wrap:anywhere] [&_a]:break-all">
+          {autoLinkText(note.text)}
         </p>
         {images.length > 0 ? (
           <NotePhotoRow images={images} onOpen={setLightboxIndex} />

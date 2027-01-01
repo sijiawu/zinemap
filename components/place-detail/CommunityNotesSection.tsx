@@ -1,14 +1,13 @@
 "use client"
 
-import type { FormEvent, ReactNode } from "react"
+import { useEffect, useRef, type FormEvent, type ReactNode } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { CommunityNote } from "@/lib/types"
 import { CommunityNoteCard } from "@/components/place-detail/CommunityNoteCard"
-import { NotePhotoPicker } from "@/components/place-detail/NotePhotoPicker"
+import { NoteComposer } from "@/components/place-detail/NotePhotoPicker"
 import type { NotePhotoDraft } from "@/lib/communityNoteImages"
 import { cn } from "@/lib/utils"
 import { usePlaceTheme } from "@/components/place-detail/placeTheme"
@@ -113,22 +112,21 @@ export function CommunityNotesSection({
         <div className="mb-6 space-y-4">
           {notes.map((note) =>
             editingNote?.id === note.id ? (
-              <article key={note.id} className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
-                <NoteForm
-                  idPrefix="edit"
-                  text={editText}
-                  onTextChange={onEditTextChange}
-                  anonymous={editAnonymous}
-                  onAnonymousChange={onEditAnonymousChange}
-                  extra={extraEdit}
-                  error={editError}
-                  photos={editPhotos}
-                  onPhotosChange={onEditPhotosChange}
-                  onSubmit={onUpdate}
-                  onCancel={onCancelEdit}
-                  submitLabel="Save Changes"
-                />
-              </article>
+              <NoteForm
+                key={note.id}
+                idPrefix="edit"
+                text={editText}
+                onTextChange={onEditTextChange}
+                anonymous={editAnonymous}
+                onAnonymousChange={onEditAnonymousChange}
+                extra={extraEdit}
+                error={editError}
+                photos={editPhotos}
+                onPhotosChange={onEditPhotosChange}
+                onSubmit={onUpdate}
+                onCancel={onCancelEdit}
+                submitLabel="Save Changes"
+              />
             ) : (
               <CommunityNoteCard
                 key={note.id}
@@ -162,8 +160,9 @@ export function CommunityNotesSection({
           onPhotosChange={onCreatePhotosChange}
           onSubmit={onSubmit}
           onCancel={onCancelCreate}
-          submitLabel="Save note"
+          submitLabel="Post note"
           showLabel
+          scrollOnMount
         />
       ) : null}
     </section>
@@ -184,6 +183,7 @@ function NoteForm({
   onCancel,
   submitLabel,
   showLabel,
+  scrollOnMount,
 }: {
   idPrefix: string
   text: string
@@ -198,26 +198,44 @@ function NoteForm({
   onCancel: () => void
   submitLabel: string
   showLabel?: boolean
+  scrollOnMount?: boolean
 }) {
   const theme = usePlaceTheme()
+  const noun = theme.kind === "event" ? "event" : "place"
+  const formRef = useRef<HTMLFormElement>(null)
+
+  useEffect(() => {
+    if (!scrollOnMount) return
+    const form = formRef.current
+    if (!form) return
+
+    form.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true })
+
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const frame = requestAnimationFrame(() => {
+      form.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "end",
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [scrollOnMount])
+
   return (
-    <form className="space-y-3" onSubmit={onSubmit}>
+    <form ref={formRef} className="scroll-mb-12 space-y-3" onSubmit={onSubmit}>
       {showLabel ? (
-        <Label htmlFor={`${idPrefix}-note-text`} className="text-sm font-medium text-stone-700">
-          Write a community note
+        <Label htmlFor={`${idPrefix}-note-text`} className="text-sm font-normal text-stone-800">
+          What would you like others to know about this {noun}?
         </Label>
       ) : null}
-      <Textarea
+      <NoteComposer
         id={`${idPrefix}-note-text`}
-        value={text}
-        onChange={(event) => onTextChange(event.target.value)}
-        className="mt-1 min-h-[120px] bg-white"
-        maxLength={1000}
-        required
+        text={text}
+        onTextChange={onTextChange}
+        photos={photos}
+        onPhotosChange={onPhotosChange}
       />
-      <div className="text-right text-xs text-stone-500">{text.length}/1000 characters</div>
-      <NotePhotoPicker photos={photos} onChange={onPhotosChange} />
-      <div className="flex flex-col items-end justify-end gap-3 sm:flex-row sm:flex-wrap">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {extra ? (
           <div className="flex items-center space-x-2">
             <Checkbox
@@ -225,7 +243,7 @@ function NoteForm({
               checked={extra.checked}
               onCheckedChange={(checked) => extra.onCheckedChange(Boolean(checked))}
             />
-            <Label htmlFor={extra.id} className="text-sm text-stone-600">
+            <Label htmlFor={extra.id} className="text-sm font-normal text-stone-800">
               {extra.label}
             </Label>
           </div>
@@ -236,7 +254,7 @@ function NoteForm({
             checked={anonymous}
             onCheckedChange={(checked) => onAnonymousChange(Boolean(checked))}
           />
-          <Label htmlFor={`${idPrefix}-anonymous`} className="text-sm text-stone-600">
+          <Label htmlFor={`${idPrefix}-anonymous`} className="text-sm font-normal text-stone-800">
             Post anonymously
           </Label>
         </div>
