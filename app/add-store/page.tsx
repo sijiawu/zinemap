@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
@@ -20,6 +19,10 @@ import { PageLoader } from "@/components/loading/PageLoader"
 
 import { Tag, Store } from "@/lib/types"
 import { generateListingPermalink, normalizeUSState, sortSplitTagsByCreatorPercentage, sortTagsByConfiguredOrder } from "@/lib/utils"
+import { NoteComposer } from "@/components/place-detail/NotePhotoPicker"
+import { PlaceThemeProvider } from "@/components/place-detail/placeTheme"
+import { insertCommunityNoteWithPhotos } from "@/lib/communityNotes"
+import { revokePhotoDrafts, type NotePhotoDraft } from "@/lib/communityNoteImages"
 
 export default function AddStorePage() {
   const { user, loading } = useSupabaseUser()
@@ -36,6 +39,7 @@ export default function AddStorePage() {
     notes: "",
     hasStockedBefore: false,
   })
+  const [notePhotos, setNotePhotos] = useState<NotePhotoDraft[]>([])
   const [previewId] = useState(() => nanoid(6))
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
@@ -342,6 +346,11 @@ export default function AddStorePage() {
       setIsSubmitting(false)
       return
     }
+    if (notePhotos.length > 0 && !formData.notes.trim()) {
+      setError('Please add a community note to go with your photos')
+      setIsSubmitting(false)
+      return
+    }
 
     try {
       // Generate ID and permalink for the store
@@ -398,19 +407,22 @@ export default function AddStorePage() {
 
       // Insert community note if notes were provided
       if (formData.notes && formData.notes.trim()) {
-        const { error: noteError } = await supabase
-          .from('community_notes')
-          .insert({
-            store_id: id,
-            user_id: user.id,
-            text: formData.notes.trim(),
-            anonymous: false,
-            has_stocked_here: formData.hasStockedBefore
-          })
+        const { error: noteError, photoError } = await insertCommunityNoteWithPhotos({
+          store_id: id,
+          user_id: user.id,
+          text: formData.notes.trim(),
+          has_stocked_here: formData.hasStockedBefore,
+          photos: notePhotos,
+        })
 
         if (noteError) {
           console.error('Community note insert error:', noteError)
           // Don't throw here, store was created successfully
+        } else if (photoError) {
+          console.error('Community note photo upload error:', photoError)
+        } else {
+          revokePhotoDrafts(notePhotos)
+          setNotePhotos([])
         }
       }
 
@@ -851,12 +863,17 @@ export default function AddStorePage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <Textarea
-                  value={formData.notes}
-                  onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
-                  className="bg-stone-50 border-stone-300 focus:border-rose-400 focus:ring-rose-200 font-serif min-h-[100px]"
-                  placeholder="e.g., They prefer email contact first, they're particularly interested in local zines, they have a specific submission process..."
-                />
+                <PlaceThemeProvider kind="store">
+                  <NoteComposer
+                    id="store-community-note"
+                    text={formData.notes}
+                    onTextChange={(value) => setFormData(prev => ({ ...prev, notes: value }))}
+                    photos={notePhotos}
+                    onPhotosChange={setNotePhotos}
+                    required={false}
+                    placeholder="e.g., They prefer email contact first, they're particularly interested in local zines, they have a specific submission process..."
+                  />
+                </PlaceThemeProvider>
 
                 <div className="flex items-center space-x-2">
                   <Checkbox

@@ -111,6 +111,57 @@ export async function fetchCommunityNotes(filter: NoteFilter): Promise<{
   return { notes: await hydrateCommunityNotes(fallbackResult.data), error: null }
 }
 
+export async function fetchUserCommunityNote(
+  filter: NoteFilter,
+  userId: string
+): Promise<CommunityNote | null> {
+  const { notes } = await fetchCommunityNotes(filter)
+  return notes.find((note) => note.user_id === userId) ?? null
+}
+
+export function notePhotosChanged(
+  drafts: NotePhotoDraft[],
+  existingImages: { storage_path: string }[]
+): boolean {
+  if (drafts.length !== existingImages.length) return true
+  return drafts.some(
+    (draft, index) =>
+      draft.kind !== "existing" || draft.storage_path !== existingImages[index]?.storage_path
+  )
+}
+
+export async function updateCommunityNoteWithPhotos({
+  noteId,
+  userId,
+  text,
+  photos,
+  previousPaths,
+}: {
+  noteId: string
+  userId: string
+  text: string
+  photos: NotePhotoDraft[]
+  previousPaths: string[]
+}): Promise<{ error: string | null; photoError: string | null }> {
+  const { error } = await supabase
+    .from("community_notes")
+    .update({ text })
+    .eq("id", noteId)
+    .eq("user_id", userId)
+
+  if (error) return { error: error.message, photoError: null }
+
+  try {
+    await persistNotePhotos(noteId, userId, photos, previousPaths)
+    return { error: null, photoError: null }
+  } catch (photoError) {
+    return {
+      error: null,
+      photoError: photoError instanceof Error ? photoError.message : "Failed to update photos",
+    }
+  }
+}
+
 export async function persistNotePhotos(
   noteId: string,
   userId: string | null | undefined,
@@ -119,6 +170,53 @@ export async function persistNotePhotos(
 ) {
   if (!userId) return
   await saveNotePhotoDrafts(noteId, userId, drafts, previousPaths)
+}
+
+export async function insertCommunityNoteWithPhotos({
+  store_id,
+  library_id,
+  event_id,
+  user_id,
+  text,
+  has_stocked_here = false,
+  photos = [],
+}: {
+  store_id?: string | null
+  library_id?: string | null
+  event_id?: string | null
+  user_id: string
+  text: string
+  has_stocked_here?: boolean
+  photos?: NotePhotoDraft[]
+}): Promise<{ noteId: string | null; error: string | null; photoError: string | null }> {
+  const { data, error } = await supabase
+    .from("community_notes")
+    .insert({
+      ...(store_id !== undefined ? { store_id } : {}),
+      ...(library_id !== undefined ? { library_id } : {}),
+      ...(event_id !== undefined ? { event_id } : {}),
+      user_id,
+      text,
+      anonymous: false,
+      has_stocked_here,
+    })
+    .select("id")
+    .single()
+
+  if (error || !data) {
+    return { noteId: null, error: error?.message || "Failed to save community note", photoError: null }
+  }
+
+  try {
+    await persistNotePhotos(data.id, user_id, photos)
+    return { noteId: data.id, error: null, photoError: null }
+  } catch (photoError) {
+    return {
+      noteId: data.id,
+      error: null,
+      photoError: photoError instanceof Error ? photoError.message : "Failed to upload photos",
+    }
+  }
 }
 
 export async function deleteNoteAndPhotos(note: CommunityNote, userId: string | null | undefined) {

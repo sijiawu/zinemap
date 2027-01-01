@@ -6,7 +6,6 @@ import { ArrowLeft, MapPin, Mail, Globe, FileText, CheckCircle, Library as Libra
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -19,6 +18,10 @@ import { PageLoader } from "@/components/loading/PageLoader"
 
 import { Tag, Library } from "@/lib/types"
 import { generateListingPermalink, normalizeUSState, sortTagsByConfiguredOrder } from "@/lib/utils"
+import { NoteComposer } from "@/components/place-detail/NotePhotoPicker"
+import { PlaceThemeProvider } from "@/components/place-detail/placeTheme"
+import { insertCommunityNoteWithPhotos } from "@/lib/communityNotes"
+import { revokePhotoDrafts, type NotePhotoDraft } from "@/lib/communityNoteImages"
 
 export default function AddLibraryPage() {
   const { user, loading } = useSupabaseUser()
@@ -48,6 +51,7 @@ export default function AddLibraryPage() {
     hasVisitedBefore: false,
     selectedTerms: [] as string[]
   })
+  const [notePhotos, setNotePhotos] = useState<NotePhotoDraft[]>([])
 
   // Library tags from Supabase
   const [libraryTags, setLibraryTags] = useState<Tag[]>([])
@@ -148,6 +152,11 @@ export default function AddLibraryPage() {
       setIsSubmitting(false)
       return
     }
+    if (notePhotos.length > 0 && !formData.notes.trim()) {
+      setError('Please add a community note to go with your photos')
+      setIsSubmitting(false)
+      return
+    }
 
     try {
       // Generate ID and permalink for the library
@@ -204,20 +213,23 @@ export default function AddLibraryPage() {
 
       // Insert community note if notes were provided
       if (formData.notes && formData.notes.trim()) {
-        const { error: noteError } = await supabase
-          .from('community_notes')
-          .insert({
-            library_id: id,
-            store_id: null,
-            user_id: user!.id,
-            text: formData.notes.trim(),
-            anonymous: false,
-            has_stocked_here: formData.hasVisitedBefore
-          })
+        const { error: noteError, photoError } = await insertCommunityNoteWithPhotos({
+          library_id: id,
+          store_id: null,
+          user_id: user!.id,
+          text: formData.notes.trim(),
+          has_stocked_here: formData.hasVisitedBefore,
+          photos: notePhotos,
+        })
 
         if (noteError) {
           console.error('Community note insert error:', noteError)
           // Don't throw here, library was created successfully
+        } else if (photoError) {
+          console.error('Community note photo upload error:', photoError)
+        } else {
+          revokePhotoDrafts(notePhotos)
+          setNotePhotos([])
         }
       }
 
@@ -798,12 +810,17 @@ export default function AddLibraryPage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <Textarea
-                  value={formData.notes}
-                  onChange={(e) => handleInputChange('notes', e.target.value)}
-                  className="bg-stone-50 border-stone-300 focus:border-blue-400 focus:ring-blue-200 font-serif min-h-[100px]"
-                  placeholder="e.g., They have a great zine section in the basement, they're particularly interested in local zines, they have a specific process for donations..."
-                />
+                <PlaceThemeProvider kind="library">
+                  <NoteComposer
+                    id="library-community-note"
+                    text={formData.notes}
+                    onTextChange={(value) => handleInputChange('notes', value)}
+                    photos={notePhotos}
+                    onPhotosChange={setNotePhotos}
+                    required={false}
+                    placeholder="e.g., They have a great zine section in the basement, they're particularly interested in local zines, they have a specific process for donations..."
+                  />
+                </PlaceThemeProvider>
 
                 <div className="flex items-center space-x-2">
                   <Checkbox

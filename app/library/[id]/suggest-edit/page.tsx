@@ -6,7 +6,6 @@ import { ArrowLeft, MapPin, Mail, Globe, FileText, CheckCircle, Library as Libra
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -17,20 +16,59 @@ import { useParams } from "next/navigation"
 import { TagCategoryInfoModalButton } from "@/components/TagCategoryInfoModalButton"
 import { PageLoader } from "@/components/loading/PageLoader"
 
-import { Tag, Library } from "@/lib/types"
+import { CommunityNote, Tag, Library } from "@/lib/types"
 import { sortTagsByConfiguredOrder } from "@/lib/utils"
+import { NoteComposer } from "@/components/place-detail/NotePhotoPicker"
+import { PlaceThemeProvider } from "@/components/place-detail/placeTheme"
+import {
+  fetchUserCommunityNote,
+  insertCommunityNoteWithPhotos,
+  notePhotosChanged,
+  updateCommunityNoteWithPhotos,
+} from "@/lib/communityNotes"
+import { draftsFromImages, revokePhotoDrafts, type NotePhotoDraft } from "@/lib/communityNoteImages"
+import {
+  clearSuggestEditDraft,
+  getSuggestEditDraft,
+  suggestEditDraftKey,
+  usePersistSuggestEditDraft,
+} from "@/lib/suggestEditDraftCache"
+
+type LibrarySuggestEditFormData = {
+  libraryName: string
+  city: string
+  state: string
+  country: string
+  address: string
+  email: string
+  website: string
+  selectedTerms: string[]
+  notes: string
+}
+
+type LibrarySuggestEditDraft = {
+  userId: string
+  library: Library
+  formData: LibrarySuggestEditFormData
+  notePhotos: NotePhotoDraft[]
+  existingNote: CommunityNote | null
+  libraryTags: Tag[]
+}
 
 export default function SuggestLibraryEditPage() {
   const { user, loading: authLoading } = useSupabaseUser()
   const router = useRouter()
   const params = useParams()
-  const [library, setLibrary] = useState<Library | null>(null)
-  const [loading, setLoading] = useState(true)
+  const listingId = String(params.id ?? "")
+  const draftKey = suggestEditDraftKey("library", listingId)
+  const cachedDraft = getSuggestEditDraft<LibrarySuggestEditDraft>(draftKey)
+  const [library, setLibrary] = useState<Library | null>(() => cachedDraft?.library ?? null)
+  const [loading, setLoading] = useState(() => !cachedDraft?.library)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<LibrarySuggestEditFormData>(() => cachedDraft?.formData ?? {
     libraryName: "",
     city: "",
     state: "",
@@ -38,13 +76,30 @@ export default function SuggestLibraryEditPage() {
     address: "",
     email: "",
     website: "",
-    selectedTerms: [] as string[],
+    selectedTerms: [],
     notes: ""
   })
+  const [notePhotos, setNotePhotos] = useState<NotePhotoDraft[]>(() => cachedDraft?.notePhotos ?? [])
+  const [existingNote, setExistingNote] = useState<CommunityNote | null>(() => cachedDraft?.existingNote ?? null)
 
   // Library tags from Supabase
-  const [libraryTags, setLibraryTags] = useState<Tag[]>([])
-  const [tagsLoading, setTagsLoading] = useState(true)
+  const [libraryTags, setLibraryTags] = useState<Tag[]>(() => cachedDraft?.libraryTags ?? [])
+  const [tagsLoading, setTagsLoading] = useState(() => !cachedDraft?.library)
+
+  usePersistSuggestEditDraft(
+    draftKey,
+    library && (user?.id || cachedDraft?.userId)
+      ? {
+          userId: user?.id || cachedDraft?.userId || "",
+          library,
+          formData,
+          notePhotos,
+          existingNote,
+          libraryTags,
+        }
+      : null,
+    Boolean(library && !success)
+  )
 
 
 
@@ -99,8 +154,21 @@ export default function SuggestLibraryEditPage() {
     }
     
     if (!user) {
+      clearSuggestEditDraft(draftKey)
       router.push("/login")
       return
+    }
+
+    const cached = getSuggestEditDraft<LibrarySuggestEditDraft>(draftKey)
+    if (cached?.library && cached.userId === user.id) {
+      setLoading(false)
+      setTagsLoading(false)
+      return
+    }
+    if (cached && cached.userId !== user.id) {
+      clearSuggestEditDraft(draftKey)
+      setLibrary(null)
+      setLoading(true)
     }
 
     const fetchLibrary = async () => {
@@ -120,6 +188,10 @@ export default function SuggestLibraryEditPage() {
         }
 
         setLibrary(libraryData)
+
+        const userNote = user ? await fetchUserCommunityNote({ library_id: libraryData.id }, user.id) : null
+        setExistingNote(userNote)
+        setNotePhotos(userNote ? draftsFromImages(userNote.images) : [])
         
         // Pre-populate form with existing data
         setFormData({
@@ -131,7 +203,7 @@ export default function SuggestLibraryEditPage() {
           email: libraryData.email || "",
           website: libraryData.website || "",
           selectedTerms: [],
-          notes: "", // Always leave notes empty
+          notes: userNote?.text || "",
         })
 
 
@@ -176,12 +248,21 @@ export default function SuggestLibraryEditPage() {
     }
 
     fetchLibrary()
-      }, [params.id, user, router, authLoading])
+      }, [params.id, user?.id, router, authLoading, draftKey])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
     if (!library || !user) return
+
+    if (notePhotos.length > 0 && !formData.notes.trim()) {
+      setError('Please add a community note to go with your photos')
+      return
+    }
+    if (existingNote && !formData.notes.trim()) {
+      setError('Please provide your note text')
+      return
+    }
 
     setSubmitting(true)
     setError(null)
@@ -211,9 +292,15 @@ export default function SuggestLibraryEditPage() {
       if (formData.website !== library.website) {
         changes.push(`old website: ${library.website || 'none'}\nnew website: ${formData.website || 'none'}`)
       }
-      if (formData.notes && formData.notes.trim()) {
+      if (!existingNote && formData.notes && formData.notes.trim()) {
         changes.push(`new notes: ${formData.notes}`)
       }
+
+      const existingNoteChanged = Boolean(
+        existingNote &&
+          (formData.notes.trim() !== existingNote.text ||
+            notePhotosChanged(notePhotos, existingNote.images))
+      )
 
       // Handle tag changes
       const existingTags = await supabase
@@ -241,7 +328,7 @@ export default function SuggestLibraryEditPage() {
         changes.push(`-tags: ${removedTagLabels.join(', ')}`)
       }
 
-      if (changes.length === 0) {
+      if (changes.length === 0 && !existingNoteChanged && (existingNote || notePhotos.length === 0)) {
         setError('No changes detected')
         setSubmitting(false)
         return
@@ -257,8 +344,52 @@ export default function SuggestLibraryEditPage() {
         address: formData.address,
         email: formData.email || null,
         website: formData.website || null,
-        ...(formData.notes?.trim() ? { notes: formData.notes.trim() } : {}),
+        ...(!existingNote && formData.notes?.trim() ? { notes: formData.notes.trim() } : {}),
         tag_ids: formData.selectedTerms
+      }
+
+      if (existingNote && existingNoteChanged) {
+        const { error: noteError, photoError } = await updateCommunityNoteWithPhotos({
+          noteId: existingNote.id,
+          userId: user.id,
+          text: formData.notes.trim(),
+          photos: notePhotos,
+          previousPaths: existingNote.images.map((image) => image.storage_path),
+        })
+        if (noteError) {
+          throw new Error(noteError)
+        }
+        if (photoError) {
+          setError('Note saved, but photos failed to update. Please try again.')
+          setSubmitting(false)
+          return
+        }
+      } else if (!existingNote && notePhotos.length > 0 && formData.notes.trim()) {
+        const { error: noteError, photoError } = await insertCommunityNoteWithPhotos({
+          library_id: library.id,
+          store_id: null,
+          user_id: user.id,
+          text: formData.notes.trim(),
+          photos: notePhotos,
+        })
+        if (noteError) {
+          throw new Error(noteError)
+        }
+        if (photoError) {
+          console.error('Community note photo upload error:', photoError)
+        } else {
+          revokePhotoDrafts(notePhotos)
+          setNotePhotos([])
+        }
+      }
+
+      if (changes.length === 0) {
+        clearSuggestEditDraft(draftKey)
+        setSuccess(true)
+        setTimeout(() => {
+          router.push(`/library/${library.id}`)
+        }, 2000)
+        return
       }
 
       // Insert into locale_edits table
@@ -278,6 +409,7 @@ export default function SuggestLibraryEditPage() {
         throw insertError
       }
 
+      clearSuggestEditDraft(draftKey)
       setSuccess(true)
       
       // Redirect back to library page after a short delay
@@ -293,12 +425,7 @@ export default function SuggestLibraryEditPage() {
     }
   }
 
-  // Show loading while authentication is being checked
-  if (authLoading) {
-    return <PageLoader />
-  }
-
-  if (loading) {
+  if ((authLoading || loading) && !library) {
     return <PageLoader />
   }
 
@@ -518,16 +645,24 @@ export default function SuggestLibraryEditPage() {
                 <MessageSquare className="h-5 w-5 mr-2 text-blue-500" />
                 Community Note
               </CardTitle>
-              <p className="text-sm text-stone-600 font-mono">What’s this library like? Share a note for anyone hoping to visit or contribute zines!</p>
+              <p className="text-sm text-stone-600 font-mono">
+                {existingNote
+                  ? "Update your community note for this library, including any photos."
+                  : "What’s this library like? Share a note for anyone hoping to visit or contribute zines!"}
+              </p>
             </CardHeader>
             <CardContent>
-              <Textarea
-                value={formData.notes}
-                onChange={(e) => handleInputChange('notes', e.target.value)}
-                placeholder="e.g., They have a great zine section in the basement, they're particularly interested in local zines, they have a specific process for donations..."
-                rows={4}
-                className="w-full"
-              />
+              <PlaceThemeProvider kind="library">
+                <NoteComposer
+                  id="library-edit-community-note"
+                  text={formData.notes}
+                  onTextChange={(value) => handleInputChange('notes', value)}
+                  photos={notePhotos}
+                  onPhotosChange={setNotePhotos}
+                  required={false}
+                  placeholder="e.g., They have a great zine section in the basement, they're particularly interested in local zines, they have a specific process for donations..."
+                />
+              </PlaceThemeProvider>
             </CardContent>
           </Card>
 

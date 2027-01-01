@@ -1245,14 +1245,22 @@ export default function AdminPage() {
 
         const noteText = typeof payload.notes === "string" ? payload.notes.trim() : ""
         if (noteText && edit.user_id) {
-          const { error: noteError } = await supabase.from("community_notes").insert({
-            event_id: edit.event_id,
-            user_id: edit.user_id,
-            text: noteText,
-            anonymous: false,
-            has_stocked_here: false,
-          })
-          if (noteError) noteMissing = true
+          const { data: existingNotes } = await supabase
+            .from("community_notes")
+            .select("id")
+            .eq("event_id", edit.event_id)
+            .eq("user_id", edit.user_id)
+            .limit(1)
+          if (!existingNotes?.length) {
+            const { error: noteError } = await supabase.from("community_notes").insert({
+              event_id: edit.event_id,
+              user_id: edit.user_id,
+              text: noteText,
+              anonymous: false,
+              has_stocked_here: false,
+            })
+            if (noteError) noteMissing = true
+          }
         }
       }
 

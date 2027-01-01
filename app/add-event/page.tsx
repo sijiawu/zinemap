@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -30,6 +29,10 @@ import { OccurrenceDatePicker } from "@/components/OccurrenceDatePicker"
 import { RegenerateOccurrenceDatesDialog } from "@/components/RegenerateOccurrenceDatesDialog"
 import { useOccurrenceDateSelection } from "@/hooks/useOccurrenceDateSelection"
 import { PageLoader } from "@/components/loading/PageLoader"
+import { NoteComposer } from "@/components/place-detail/NotePhotoPicker"
+import { PlaceThemeProvider } from "@/components/place-detail/placeTheme"
+import { insertCommunityNoteWithPhotos } from "@/lib/communityNotes"
+import { revokePhotoDrafts, type NotePhotoDraft } from "@/lib/communityNoteImages"
 
 const ADD_EVENT_FIELD_SUMMARY_ORDER = [
   "name",
@@ -176,6 +179,7 @@ export default function AddEventPage() {
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [isGoingToEvent, setIsGoingToEvent] = useState(false)
+  const [notePhotos, setNotePhotos] = useState<NotePhotoDraft[]>([])
   const [showRecurringOrganizerDialog, setShowRecurringOrganizerDialog] = useState(false)
   const [posterImage, setPosterImage] = useState<File | null>(null)
   const [posterImagePreview, setPosterImagePreview] = useState<string | null>(null)
@@ -631,6 +635,13 @@ export default function AddEventPage() {
       return
     }
 
+    if (notePhotos.length > 0 && !formData.notes?.trim()) {
+      setError("Please add a community note to go with your photos")
+      setIsSubmitting(false)
+      scrollSubmitFeedbackIntoView()
+      return
+    }
+
     if (formData.recurrence_frequency) {
       const occErr = validateOccurrenceDates(occurrenceDates, { requireFuture: true })
       if (occErr) {
@@ -732,18 +743,20 @@ export default function AddEventPage() {
       }
 
       if (formData.notes && formData.notes.trim()) {
-        const { error: noteError } = await supabase
-          .from('community_notes')
-          .insert({
-            event_id: id,
-            user_id: user!.id,
-            text: formData.notes.trim(),
-            anonymous: false,
-            has_stocked_here: false
-          })
+        const { error: noteError, photoError } = await insertCommunityNoteWithPhotos({
+          event_id: id,
+          user_id: user!.id,
+          text: formData.notes.trim(),
+          photos: notePhotos,
+        })
 
         if (noteError) {
           console.error('Community note insert error:', noteError)
+        } else if (photoError) {
+          console.error('Community note photo upload error:', photoError)
+        } else {
+          revokePhotoDrafts(notePhotos)
+          setNotePhotos([])
         }
       }
 
@@ -1482,14 +1495,17 @@ export default function AddEventPage() {
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="space-y-2">
-                <Textarea
-                  id="notes"
-                  value={formData.notes}
-                  onChange={(e) => handleInputChange("notes", e.target.value)}
-                  className={`${inputClass} min-h-[120px]`}
-                  placeholder="Share what’s happening, who it’s for, and any helpful details about attending or taking part."
-                  rows={5}
-                />
+                <PlaceThemeProvider kind="event">
+                  <NoteComposer
+                    id="notes"
+                    text={formData.notes || ""}
+                    onTextChange={(value) => handleInputChange("notes", value)}
+                    photos={notePhotos}
+                    onPhotosChange={setNotePhotos}
+                    required={false}
+                    placeholder="Share what’s happening, who it’s for, and any helpful details about attending or taking part."
+                  />
+                </PlaceThemeProvider>
               </div>
               
               <div className="flex items-center space-x-2">

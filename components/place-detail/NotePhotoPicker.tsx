@@ -21,6 +21,7 @@ export function NoteComposer({
   photos,
   onPhotosChange,
   required = true,
+  placeholder,
 }: {
   id: string
   text: string
@@ -28,6 +29,7 @@ export function NoteComposer({
   photos: NotePhotoDraft[]
   onPhotosChange: (photos: NotePhotoDraft[]) => void
   required?: boolean
+  placeholder?: string
 }) {
   return (
     <div className="overflow-hidden rounded-lg border border-stone-300 bg-white">
@@ -38,6 +40,7 @@ export function NoteComposer({
         className="min-h-[120px] resize-none rounded-none border-0 bg-transparent px-3 py-3 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
         maxLength={1000}
         required={required}
+        placeholder={placeholder}
       />
       <NotePhotoPicker
         photos={photos}

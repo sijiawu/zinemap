@@ -6,7 +6,6 @@ import { useSupabaseUser } from "@/hooks/useSupabaseUser"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -35,18 +34,67 @@ import { OccurrenceDatePicker } from "@/components/OccurrenceDatePicker"
 import { RegenerateOccurrenceDatesDialog } from "@/components/RegenerateOccurrenceDatesDialog"
 import { PageLoader } from "@/components/loading/PageLoader"
 import { useOccurrenceDateSelection } from "@/hooks/useOccurrenceDateSelection"
+import { NoteComposer } from "@/components/place-detail/NotePhotoPicker"
+import { PlaceThemeProvider } from "@/components/place-detail/placeTheme"
+import { insertCommunityNoteWithPhotos } from "@/lib/communityNotes"
+import { revokePhotoDrafts, type NotePhotoDraft } from "@/lib/communityNoteImages"
+import {
+  clearSuggestEditDraft,
+  getSuggestEditDraft,
+  suggestEditDraftKey,
+  usePersistSuggestEditDraft,
+} from "@/lib/suggestEditDraftCache"
+
+type EventSuggestEditFormData = {
+  name: string
+  venue_name: string
+  city: string
+  state: string
+  country: string
+  address: string
+  email: string
+  website: string
+  social: string
+  notes: string
+  category: string
+  start_date: string
+  end_date: string
+  start_time: string
+  end_time: string
+  application_open: string
+  application_deadline: string
+  recurrence_frequency: "" | "weekly" | "monthly"
+  recurrence_interval: number
+  recurrence_until: string
+  recurrence_ordinal: number
+  recurrence_weekday: number
+}
+
+type EventSuggestEditDraft = {
+  userId: string
+  event: Event
+  formData: EventSuggestEditFormData
+  notePhotos: NotePhotoDraft[]
+  occurrenceDates: string[]
+  posterImage: File | null
+  posterImagePreview: string | null
+  removePoster: boolean
+}
 
 export default function SuggestEventEditPage() {
   const { permalink } = useParams()
   const { user, loading } = useSupabaseUser()
   const router = useRouter()
-  const [event, setEvent] = useState<Event | null>(null)
-  const [loadingEvent, setLoadingEvent] = useState(true)
+  const listingId = String(permalink ?? "")
+  const draftKey = suggestEditDraftKey("event", listingId)
+  const cachedDraft = getSuggestEditDraft<EventSuggestEditDraft>(draftKey)
+  const [event, setEvent] = useState<Event | null>(() => cachedDraft?.event ?? null)
+  const [loadingEvent, setLoadingEvent] = useState(() => !cachedDraft?.event)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<EventSuggestEditFormData>(() => cachedDraft?.formData ?? {
     name: "",
     venue_name: "",
     city: "",
@@ -64,21 +112,31 @@ export default function SuggestEventEditPage() {
     end_time: "",
     application_open: "",
     application_deadline: "",
-    recurrence_frequency: "" as "" | "weekly" | "monthly",
+    recurrence_frequency: "",
     recurrence_interval: 1,
     recurrence_until: "",
     recurrence_ordinal: 3,
     recurrence_weekday: 0
   })
   const [showRecurringOrganizerDialog, setShowRecurringOrganizerDialog] = useState(false)
-  const [initialOccurrenceDates, setInitialOccurrenceDates] = useState<string[] | undefined>(undefined)
+  const [notePhotos, setNotePhotos] = useState<NotePhotoDraft[]>(() => cachedDraft?.notePhotos ?? [])
+  const [initialOccurrenceDates, setInitialOccurrenceDates] = useState<string[] | undefined>(
+    () => cachedDraft?.occurrenceDates?.length ? cachedDraft.occurrenceDates : undefined
+  )
   const [occurrenceDatesError, setOccurrenceDatesError] = useState<string | null>(null)
-  const [posterImage, setPosterImage] = useState<File | null>(null)
-  const [posterImagePreview, setPosterImagePreview] = useState<string | null>(null)
-  const [removePoster, setRemovePoster] = useState(false)
+  const [posterImage, setPosterImage] = useState<File | null>(() => cachedDraft?.posterImage ?? null)
+  const [posterImagePreview, setPosterImagePreview] = useState<string | null>(() => cachedDraft?.posterImagePreview ?? null)
+  const [removePoster, setRemovePoster] = useState(() => cachedDraft?.removePoster ?? false)
+  const [draftReload, setDraftReload] = useState(0)
 
   // Load event data
   useEffect(() => {
+    const cached = getSuggestEditDraft<EventSuggestEditDraft>(draftKey)
+    if (cached?.event) {
+      setLoadingEvent(false)
+      return
+    }
+
     const loadEvent = async () => {
       if (!permalink) return
 
@@ -135,14 +193,26 @@ export default function SuggestEventEditPage() {
     }
 
     loadEvent()
-  }, [permalink])
+  }, [permalink, draftKey, draftReload])
 
   // Redirect if not logged in
   useEffect(() => {
     if (!loading && !user) {
+      clearSuggestEditDraft(draftKey)
       router.push(`/login?redirect=/event/${permalink}/suggest-edit`)
     }
-  }, [user, loading, router, permalink])
+  }, [user, loading, router, permalink, draftKey])
+
+  useEffect(() => {
+    if (!user) return
+    const cached = getSuggestEditDraft<EventSuggestEditDraft>(draftKey)
+    if (cached && cached.userId && cached.userId !== user.id) {
+      clearSuggestEditDraft(draftKey)
+      setEvent(null)
+      setLoadingEvent(true)
+      setDraftReload((value) => value + 1)
+    }
+  }, [user?.id, draftKey])
 
   const recurrenceRule = useMemo(() => {
     const freq = formData.recurrence_frequency
@@ -178,6 +248,23 @@ export default function SuggestEventEditPage() {
     rule: recurrenceRule,
     initialDates: initialOccurrenceDates,
   })
+
+  usePersistSuggestEditDraft(
+    draftKey,
+    event && (user?.id || cachedDraft?.userId)
+      ? {
+          userId: user?.id || cachedDraft?.userId || "",
+          event,
+          formData,
+          notePhotos,
+          occurrenceDates,
+          posterImage,
+          posterImagePreview,
+          removePoster,
+        }
+      : null,
+    Boolean(event && !isSubmitted)
+  )
 
   const handleInputChange = (field: keyof typeof formData, value: string | number) => {
     setFormData(prev => ({ ...prev, [field]: value }))
@@ -240,6 +327,11 @@ export default function SuggestEventEditPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!user || !event) return
+
+    if (notePhotos.length > 0 && !formData.notes.trim()) {
+      setError("Please add a community note to go with your photos")
+      return
+    }
 
     if (formData.recurrence_frequency && formData.end_date !== formData.start_date) {
       setError("Recurring events are single-day only — end date must match start date")
@@ -374,6 +466,22 @@ export default function SuggestEventEditPage() {
         ...(posterImageUrl !== undefined && { poster_image: posterImageUrl })
       }
 
+      if (notePhotos.length > 0 && formData.notes.trim()) {
+        const { error: noteError, photoError } = await insertCommunityNoteWithPhotos({
+          event_id: event.id,
+          user_id: user.id,
+          text: formData.notes.trim(),
+          photos: notePhotos,
+        })
+        if (noteError) throw new Error(noteError)
+        if (photoError) {
+          console.error('Community note photo upload error:', photoError)
+        } else {
+          revokePhotoDrafts(notePhotos)
+          setNotePhotos([])
+        }
+      }
+
       const { error } = await supabase
         .from('locale_edits')
         .insert({
@@ -386,6 +494,7 @@ export default function SuggestEventEditPage() {
 
       if (error) throw error
 
+      clearSuggestEditDraft(draftKey)
       setIsSubmitted(true)
     } catch (error) {
       console.error('Error submitting edit suggestion:', error)
@@ -395,11 +504,11 @@ export default function SuggestEventEditPage() {
     }
   }
 
-  if (loading || loadingEvent) {
+  if (loadingEvent && !event) {
     return <PageLoader />
   }
 
-  if (!user) {
+  if (!loading && !user) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-green-50 via-teal-50 to-stone-50 font-serif flex items-center justify-center">
         <div className="text-center">
@@ -991,14 +1100,17 @@ export default function SuggestEventEditPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <Textarea
-                id="notes"
-                value={formData.notes}
-                onChange={(e) => handleInputChange("notes", e.target.value)}
-                placeholder="Share what’s happening, who it’s for, and any helpful details about attending or taking part."
-                rows={5}
-                className="w-full min-h-[120px]"
-              />
+              <PlaceThemeProvider kind="event">
+                <NoteComposer
+                  id="notes"
+                  text={formData.notes}
+                  onTextChange={(value) => handleInputChange("notes", value)}
+                  photos={notePhotos}
+                  onPhotosChange={setNotePhotos}
+                  required={false}
+                  placeholder="Share what’s happening, who it’s for, and any helpful details about attending or taking part."
+                />
+              </PlaceThemeProvider>
             </CardContent>
           </Card>
 
