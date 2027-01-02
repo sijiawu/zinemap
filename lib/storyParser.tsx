@@ -252,6 +252,7 @@ function rehypeCustomComponents() {
           if (props_obj.src) props.src = String(props_obj.src)
           if (props_obj.alt) props.alt = String(props_obj.alt)
           if (props_obj.caption) props.caption = String(props_obj.caption)
+          if (props_obj.href) props.href = String(props_obj.href)
           if (props_obj.width) props.width = Number(props_obj.width)
           if (props_obj.height) props.height = Number(props_obj.height)
           if (props_obj.priority !== undefined) {

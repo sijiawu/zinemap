@@ -6,6 +6,7 @@ interface ImageWithCaptionProps {
   src: string
   alt?: string
   caption?: string
+  href?: string
   width?: number
   height?: number
   priority?: boolean
@@ -54,36 +55,49 @@ export function ImageWithCaption({
   src,
   alt = '',
   caption,
+  href,
   width = 1200,
   height = 800,
   priority = false,
 }: ImageWithCaptionProps) {
   const resolvedSrc = getStoryImageUrl(src)
   const isSvg = /\.svg(\?|$)/i.test(resolvedSrc)
+  const image = isSvg ? (
+    <img
+      src={resolvedSrc}
+      alt={alt}
+      className="w-full h-auto"
+      loading={priority ? 'eager' : 'lazy'}
+      decoding="async"
+    />
+  ) : (
+    <Image
+      src={resolvedSrc}
+      alt={alt}
+      width={width}
+      height={height}
+      sizes="(max-width: 576px) 100vw, 576px"
+      className="w-full h-auto object-cover"
+      priority={priority}
+      placeholder="blur"
+      blurDataURL={STORY_IMAGE_BLUR_DATA_URL}
+    />
+  )
 
   return (
     <figure className="my-5 sm:my-8">
       <div className="relative w-full max-w-xl mx-auto rounded-lg overflow-hidden bg-stone-200/40">
-        {isSvg ? (
-          <img
-            src={resolvedSrc}
-            alt={alt}
-            className="w-full h-auto"
-            loading={priority ? 'eager' : 'lazy'}
-            decoding="async"
-          />
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block hover:opacity-90 transition-opacity"
+          >
+            {image}
+          </a>
         ) : (
-          <Image
-            src={resolvedSrc}
-            alt={alt}
-            width={width}
-            height={height}
-            sizes="(max-width: 576px) 100vw, 576px"
-            className="w-full h-auto object-cover"
-            priority={priority}
-            placeholder="blur"
-            blurDataURL={STORY_IMAGE_BLUR_DATA_URL}
-          />
+          image
         )}
       </div>
       {caption != null && caption !== '' && (
